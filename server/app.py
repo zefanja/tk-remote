@@ -59,6 +59,13 @@ def init_db():
                 config TEXT NOT NULL,
                 PRIMARY KEY (host, user)
             );
+            CREATE TABLE IF NOT EXISTS usage (
+                host TEXT, user TEXT, date TEXT,
+                spent INTEGER NOT NULL DEFAULT 0,
+                playtime_spent INTEGER NOT NULL DEFAULT 0,
+                updated REAL,
+                PRIMARY KEY (host, user, date)
+            );
             CREATE TABLE IF NOT EXISTS commands (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 host TEXT, user TEXT,
@@ -107,6 +114,8 @@ class Report(BaseModel):
     acked: list[int] = []
     errors: dict[str, str] = {}  # cmd-id oder "config:<user>" -> Fehlertext
     agent_version: str = ""
+    date: str | None = None  # lokales Datum des Rechners (YYYY-MM-DD)
+    usage: dict[str, dict[str, int]] = {}  # user -> spent_day, spent_week, …
 
 
 # ---------------------------------------------------------------- UI
@@ -131,7 +140,11 @@ def state():
                 "agent_version": rep.get("agent_version", ""),
                 "applied_versions": rep.get("applied_versions", {}),
                 "errors": rep.get("errors", {}),
-                "users": {u: {"info": info} for u, info in rep.get("users", {}).items()},
+                "date": rep.get("date"),
+                "users": {
+                    u: {"info": info, "usage": rep.get("usage", {}).get(u, {})}
+                    for u, info in rep.get("users", {}).items()
+                },
             }
         for c in con.execute("SELECT * FROM user_config"):
             u = hosts.setdefault(c["host"], {"users": {}, "applied_versions": {}})["users"].setdefault(
@@ -139,6 +152,14 @@ def state():
             )
             u["config"] = json.loads(c["config"])
             u["version"] = c["version"]
+        for r in con.execute(
+            "SELECT * FROM usage WHERE date >= date('now', '-13 days') ORDER BY date"
+        ):
+            u = hosts.get(r["host"], {}).get("users", {}).get(r["user"])
+            if u is not None:
+                u.setdefault("history", []).append(
+                    {"date": r["date"], "spent": r["spent"], "playtime_spent": r["playtime_spent"]}
+                )
         for c in con.execute(
             "SELECT * FROM commands WHERE acked IS NULL OR acked > ? ORDER BY id", (time.time() - 3600,)
         ):
@@ -183,6 +204,19 @@ def adjust(host: str, user: str, a: Adjust):
     return {"id": cur.lastrowid}
 
 
+@app.get("/api/usage", dependencies=[Depends(require_user)])
+def usage(days: int = 30, host: str | None = None, user: str | None = None):
+    """Tageswerte der verbrauchten Zeit (Sekunden) für Berichte/Export."""
+    q = "SELECT host, user, date, spent, playtime_spent FROM usage WHERE date >= date('now', ?)"
+    args: list = [f"-{max(1, min(days, 3660)) - 1} days"]
+    if host:
+        q += " AND host=?"; args.append(host)
+    if user:
+        q += " AND user=?"; args.append(user)
+    with db() as con:
+        return [dict(r) for r in con.execute(q + " ORDER BY date, host, user", args)]
+
+
 @app.delete("/api/commands/{cmd_id}", dependencies=[Depends(require_user)])
 def cancel_command(cmd_id: int):
     with db() as con:
@@ -193,7 +227,7 @@ def cancel_command(cmd_id: int):
 @app.delete("/api/hosts/{host}", dependencies=[Depends(require_user)])
 def delete_host(host: str):
     with db() as con:
-        for t in ("hosts", "user_config", "commands"):
+        for t in ("hosts", "user_config", "commands", "usage"):
             col = "name" if t == "hosts" else "host"
             con.execute(f"DELETE FROM {t} WHERE {col}=?", (host,))
     return {"ok": True}
@@ -222,6 +256,20 @@ def agent_report(rep: Report):
             "INSERT OR REPLACE INTO hosts (name, last_seen, report) VALUES (?,?,?)",
             (rep.host, now, rep.model_dump_json(exclude={"acked"})),
         )
+        if rep.date:
+            for user, u in rep.usage.items():
+                if "spent_day" not in u:
+                    continue
+                # MAX: verbrauchte Zeit steigt pro Tag nur an; ältere (nicht-live) Werte überschreiben nichts
+                con.execute(
+                    """INSERT INTO usage (host, user, date, spent, playtime_spent, updated)
+                       VALUES (?,?,?,?,?,?)
+                       ON CONFLICT(host, user, date) DO UPDATE SET
+                         spent = MAX(spent, excluded.spent),
+                         playtime_spent = MAX(playtime_spent, excluded.playtime_spent),
+                         updated = excluded.updated""",
+                    (rep.host, user, rep.date, u["spent_day"], u.get("playtime_spent_day", 0), now),
+                )
         for cid in rep.acked:
             con.execute(
                 "UPDATE commands SET acked=?, error=? WHERE id=? AND host=?",

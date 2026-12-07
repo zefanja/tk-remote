@@ -4,6 +4,7 @@
 Läuft als root (systemd-Timer), nutzt nur die Python-Standardbibliothek.
 Konfiguration: /etc/tk-agent.conf (JSON)
 """
+import datetime
 import glob
 import json
 import os
@@ -12,7 +13,7 @@ import subprocess
 import sys
 import urllib.request
 
-VERSION = "1.0"
+VERSION = "1.1"
 CONF_PATH = os.environ.get("TK_AGENT_CONF", "/etc/tk-agent.conf")
 STATE_PATH = os.environ.get("TK_AGENT_STATE", "/var/lib/tk-agent/state.json")
 TIMEKPRA = os.environ.get("TIMEKPRA", "timekpra")
@@ -72,6 +73,21 @@ def user_info(user):
             info["_live"] = flag == "--userinfort"
             break
     return info
+
+
+USAGE_KEYS = {
+    "spent_day": "TIME_SPENT_DAY",
+    "spent_week": "TIME_SPENT_WEEK",
+    "spent_month": "TIME_SPENT_MONTH",
+    "left_day": "TIME_LEFT_DAY",
+    "playtime_spent_day": "PLAYTIME_SPENT_DAY",
+    "playtime_left_day": "PLAYTIME_LEFT_DAY",
+}
+
+
+def usage_from_info(info):
+    """Verbrauchte/verbleibende Zeit in Sekunden aus der timekpra-Ausgabe."""
+    return {k: info[v] for k, v in USAGE_KEYS.items() if isinstance(info.get(v), int)}
 
 
 def apply_config(user, cfg):
@@ -138,9 +154,12 @@ def main():
     save_json(STATE_PATH, state)
 
     # 3. Stand zurückmelden
+    infos = {u: user_info(u) for u in sorted(users)}
     report = {
         "host": host,
-        "users": {u: user_info(u) for u in sorted(users)},
+        "date": datetime.date.today().isoformat(),  # lokales Datum des Rechners
+        "users": infos,
+        "usage": {u: usage_from_info(i) for u, i in infos.items()},
         "applied_versions": state["versions"],
         "acked": acked,
         "errors": errors,

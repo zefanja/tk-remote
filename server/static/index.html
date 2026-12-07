@@ -39,6 +39,12 @@
   .pending { font-size:13px; color:var(--warn); margin-top:8px; display:flex; justify-content:space-between; align-items:center; }
   .pending button { padding:2px 10px; font-size:13px; }
   .offline { opacity:.6; }
+  .week { display:grid; grid-template-columns:repeat(7,1fr); gap:6px; align-items:end; height:64px; margin-top:12px; }
+  .week div { display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; font-size:11px; color:var(--mute); }
+  .week i { display:block; width:100%; max-width:26px; background:var(--acc); opacity:.75; border-radius:4px 4px 0 0; min-height:2px; }
+  .week div.today i { opacity:1; }
+  .week b { font-weight:400; margin-top:3px; }
+  .totals { display:flex; gap:14px; margin-top:6px; }
   #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:10px 16px; border-radius:10px; display:none; }
 </style>
 </head>
@@ -72,6 +78,16 @@ function configFromInfo(info) {
   return { days, hour_from: 0, hour_to: 24, lockout: "terminate" };
 }
 
+function weekChart(history, hostDate) {
+  // letzte 7 Tage bis zum (lokalen) Datum des Rechners, fehlende Tage = 0
+  const byDate = Object.fromEntries((history || []).map(h => [h.date, h.spent]));
+  const end = hostDate ? new Date(hostDate + "T12:00:00") : new Date();
+  const days = [];
+  for (let i = 6; i >= 0; i--) { const d = new Date(end); d.setDate(d.getDate() - i); const iso = d.toISOString().slice(0, 10); days.push({ iso, wd: DAYS[(d.getDay() + 6) % 7], s: byDate[iso] || 0, today: i === 0 }); }
+  const max = Math.max(3600, ...days.map(d => d.s));
+  return `<div class="week">${days.map(d => `<div class="${d.today ? "today" : ""}" title="${d.iso}: ${fmt(d.s)}"><i style="height:${Math.round(d.s / max * 44)}px"></i><b>${d.wd}</b></div>`).join("")}</div>`;
+}
+
 function userCard(host, name, u, hostInfo) {
   const info = u.info || {}, key = `${host}/${name}`;
   const cfg = u.config || configFromInfo(info);
@@ -88,7 +104,9 @@ function userCard(host, name, u, hostInfo) {
   <div class="card" data-host="${esc(host)}" data-user="${esc(name)}">
     <div class="row"><span class="user">${esc(name)}</span>${badge}</div>
     <div class="row" style="margin-top:6px"><span class="big">${fmt(info.TIME_LEFT_DAY)}</span><span class="mute">übrig heute</span></div>
-    <div class="mute">genutzt: ${fmt(info.TIME_SPENT_DAY)}${info._live ? " · angemeldet" : ""}</div>
+    <div class="mute">genutzt heute: ${fmt(info.TIME_SPENT_DAY)}${info._live ? " · angemeldet" : ""}</div>
+    ${weekChart(u.history, hostInfo.date)}
+    <div class="totals mute"><span>Woche: ${fmt((u.usage || {}).spent_week)}</span><span>Monat: ${fmt((u.usage || {}).spent_month)}</span></div>
     <div class="btns">
       <button data-adj="+" data-m="15">+15</button><button data-adj="+" data-m="30">+30</button><button data-adj="+" data-m="60">+60</button>
       <button data-adj="-" data-m="15">−15</button><button class="bad" data-adj="=" data-m="0">Sperren</button>

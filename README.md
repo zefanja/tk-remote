@@ -12,6 +12,7 @@ Handy ──HTTPS──▶ tk-remote (Docker auf dem Server) ◀──alle 60 s�
 - Übersicht aller Rechner und Timekpr-Benutzer: Restzeit heute, genutzte Zeit, zuletzt gemeldet
 - Schnellknöpfe: +15 / +30 / +60 / −15 Minuten, **Sperren** (Restzeit = 0)
 - Limits bearbeiten: Minuten pro Wochentag (Tag abhaken = gesperrt), erlaubtes Zeitfenster, Aktion bei Ablauf
+- Verbrauchte Zeit: heute, Woche, Monat und ein 7-Tage-Verlauf pro Benutzer. Der Server speichert die Tageswerte dauerhaft, abrufbar als JSON unter `/api/usage?days=30` (optional `&host=…&user=…`)
 - Statusanzeige: „wartet auf Rechner“ → „übernommen“, Fehler von timekpra werden angezeigt
 - Als App auf dem Homescreen installierbar (Browser-Menü → „Zum Startbildschirm“)
 
@@ -61,6 +62,11 @@ Benutzer werden automatisch aus `/var/lib/timekpr/config/timekpr.*.conf` erkannt
 sudo /usr/local/bin/tk-agent.py          # einmal manuell ausführen
 journalctl -u tk-agent -n 50             # Log
 systemctl list-timers tk-agent.timer     # läuft der Timer?
+```
+
+**Agent aktualisieren** (nach `git pull` bzw. auf jedem Rechner):
+```sh
+sudo install -m 755 agent/tk-agent.py /usr/local/bin/tk-agent.py
 ```
 
 ## Verhalten / Hinweise
