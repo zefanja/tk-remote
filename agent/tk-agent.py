@@ -11,13 +11,73 @@ import os
 import socket
 import subprocess
 import sys
+import time
 import urllib.request
 
-VERSION = "1.3"
+VERSION = "1.4"
 CONF_PATH = os.environ.get("TK_AGENT_CONF", "/etc/tk-agent.conf")
 STATE_PATH = os.environ.get("TK_AGENT_STATE", "/var/lib/tk-agent/state.json")
 TIMEKPRA = os.environ.get("TIMEKPRA", "timekpra")
 TK_CONFIG_GLOB = os.environ.get("TK_CONFIG_GLOB", "/var/lib/timekpr/config/timekpr.*.conf")
+SYSTEMCTL = os.environ.get("SYSTEMCTL", "systemctl")
+TK_SERVICE = "timekpr.service"
+# Overrides in /usr/local/share/applications haben Vorrang vor /usr/share/applications
+# und überleben Paket-Updates.
+APPS_DIR = os.environ.get("TK_APPS_DIR", "/usr/local/share/applications")
+ADMIN_LAUNCHERS = {
+    "timekpr-admin.desktop": ("Timekpr-nExT Control Panel", "/usr/bin/timekpra"),
+    "timekpr-admin-su.desktop": ("(SU) Timekpr-nExT Control Panel", "pkexec /usr/bin/timekpra"),
+}
+OVERRIDE_MARKER = "# tk-agent: Starter ausgeblendet"
+
+
+def systemctl(*args):
+    return subprocess.run([SYSTEMCTL, *args], capture_output=True, text=True, timeout=60)
+
+
+def ensure_service():
+    """timekpr-Dienst prüfen; falls nötig aktivieren und neu starten."""
+    notes = []
+    if systemctl("is-enabled", "--quiet", TK_SERVICE).returncode != 0:
+        systemctl("unmask", TK_SERVICE)
+        systemctl("enable", TK_SERVICE)
+        notes.append("wieder aktiviert")
+    if systemctl("is-active", "--quiet", TK_SERVICE).returncode == 0:
+        return "active" + (f" ({', '.join(notes)})" if notes else "")
+    systemctl("reset-failed", TK_SERVICE)
+    r = systemctl("restart", TK_SERVICE)
+    for _ in range(10):
+        time.sleep(1)
+        if systemctl("is-active", "--quiet", TK_SERVICE).returncode == 0:
+            return "restarted" + (f" ({', '.join(notes)})" if notes else "")
+    detail = (r.stderr or r.stdout or "").strip().splitlines()
+    return "failed: " + (detail[-1] if detail else "Dienst startet nicht")
+
+
+def set_admin_gui_hidden(hide):
+    """Starter des Timekpr-Control-Panels im Menü aus- oder wieder einblenden."""
+    os.makedirs(APPS_DIR, exist_ok=True)
+    for fname, (name, exe) in ADMIN_LAUNCHERS.items():
+        path = os.path.join(APPS_DIR, fname)
+        if hide:
+            content = (
+                f"[Desktop Entry]\n{OVERRIDE_MARKER}\nType=Application\nName={name}\n"
+                f"Exec={exe}\nNoDisplay=true\nHidden=true\n"
+            )
+            try:
+                with open(path) as f:
+                    if f.read() == content:
+                        continue
+            except FileNotFoundError:
+                pass
+            with open(path, "w") as f:
+                f.write(content)
+            os.chmod(path, 0o644)
+        elif os.path.exists(path):
+            with open(path) as f:
+                ours = OVERRIDE_MARKER in f.read()
+            if ours:
+                os.remove(path)
 
 
 def load_json(path, default):
@@ -158,6 +218,16 @@ def main():
     state = load_json(STATE_PATH, {"versions": {}, "applied_cmds": []})
     errors, acked = {}, []
 
+    # 0. Lokale Selbstheilung – läuft auch, wenn der Server nicht erreichbar ist
+    service = ensure_service()
+    if service != "active":
+        state["service_event"] = {"time": time.time(), "status": service}
+    try:
+        set_admin_gui_hidden(conf.get("hide_admin_gui", True))
+    except Exception as e:
+        errors["gui"] = f"Starter ausblenden fehlgeschlagen: {e}"
+    save_json(STATE_PATH, state)
+
     try:
         remote = request(conf, "GET", "/agent/poll?host=" + urllib.request.quote(host))
     except Exception as e:  # Server nicht erreichbar → Timekpr läuft lokal einfach weiter
@@ -213,6 +283,8 @@ def main():
         "acked": acked,
         "errors": errors,
         "agent_version": VERSION,
+        "service": service,
+        "service_event": state.get("service_event"),
     }
     request(conf, "POST", "/agent/report", report)
 

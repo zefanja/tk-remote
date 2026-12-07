@@ -121,6 +121,8 @@ class Report(BaseModel):
     acked: list[int] = []
     errors: dict[str, str] = {}  # cmd-id oder "config:<user>" -> Fehlertext
     agent_version: str = ""
+    service: str = ""  # Zustand des timekpr-Dienstes: active / restarted / failed: …
+    service_event: dict | None = None  # letzter Neustart/Fehler {"time", "status"}
     date: str | None = None  # lokales Datum des Rechners (YYYY-MM-DD)
     usage: dict[str, dict[str, int]] = {}  # user -> spent_day, spent_week, …
 
@@ -145,6 +147,8 @@ def state():
             hosts[h["name"]] = {
                 "last_seen": h["last_seen"],
                 "agent_version": rep.get("agent_version", ""),
+                "service": rep.get("service", ""),
+                "service_event": rep.get("service_event"),
                 "applied_versions": rep.get("applied_versions", {}),
                 "errors": rep.get("errors", {}),
                 "date": rep.get("date"),

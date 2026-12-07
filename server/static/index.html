@@ -39,6 +39,9 @@
   .pending { font-size:13px; color:var(--warn); margin-top:8px; display:flex; justify-content:space-between; align-items:center; }
   .pending button { padding:2px 10px; font-size:13px; }
   .offline { opacity:.6; }
+  .hostwarn { background:#fbe9d9; color:var(--warn); border-radius:10px; padding:8px 12px; font-size:13px; margin:-4px 0 10px; }
+  .hostwarn.bad { background:#f6dada; color:var(--bad); }
+  @media (prefers-color-scheme: dark) { .hostwarn{background:#4a3220;color:#f2b98c} .hostwarn.bad{background:#4a2222;color:#f0a0a0} }
   .week { display:grid; grid-template-columns:repeat(7,1fr); gap:6px; align-items:end; height:64px; margin-top:12px; }
   .week div { display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; font-size:11px; color:var(--mute); }
   .week i { display:block; width:100%; max-width:26px; background:var(--acc); opacity:.75; border-radius:4px 4px 0 0; min-height:2px; }
@@ -219,7 +222,13 @@ function render() {
   document.getElementById("app").innerHTML = names.map(h => {
     const hi = hosts[h], offline = !hi.last_seen || STATE.now - hi.last_seen > 600;
     const users = Object.entries(hi.users || {});
+    const svc = hi.service || "", gui = (hi.errors || {}).gui, ev = hi.service_event;
+    const evText = ev && STATE.now - ev.time < 86400
+      ? (ev.status.startsWith("failed") ? "konnte nicht gestartet werden" : ev.status.includes("wieder aktiviert") ? "war deaktiviert und wurde wieder aktiviert" : "war gestoppt und wurde neu gestartet") : "";
+    const warn = svc.startsWith("failed") ? `<div class="hostwarn bad">⚠ Timekpr-Dienst läuft nicht: ${esc(svc.slice(8))}</div>`
+      : evText ? `<div class="hostwarn">Timekpr-Dienst ${evText} (${ago(ev.time)}).</div>` : "";
     return `<section class="${offline ? "offline" : ""}"><h2><span>🖥 ${esc(h)}</span><span>${offline ? "offline · " : ""}${ago(hi.last_seen)}</span></h2>
+      ${warn}${gui ? `<div class="hostwarn bad">${esc(gui)}</div>` : ""}
       <div class="users">${users.length ? users.map(([n, u]) => userCard(h, n, u, hi)).join("") : `<div class="card mute">Keine Timekpr-Benutzer gefunden.</div>`}</div></section>`;
   }).join("");
 }

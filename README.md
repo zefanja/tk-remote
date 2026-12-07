@@ -15,6 +15,8 @@ Handy ──HTTPS──▶ tk-remote (Docker auf dem Server) ◀──alle 60 s�
 - Limits bearbeiten: Minuten pro Wochentag (Tag abhaken = gesperrt), erlaubtes Zeitfenster, Aktion bei Ablauf
 - Verbrauchte Zeit: heute, Woche, Monat und ein 7-Tage-Verlauf pro Benutzer. Der Server speichert die Tageswerte dauerhaft, abrufbar als JSON unter `/api/usage?days=30` (optional `&host=…&user=…`)
 - **Auswertung** (Reiter oben): letzte 4 Kalenderwochen pro Kind – Wochensummen mit Limit-Linie, Tagesübersicht als Raster (Mo–So), Gesamt, Ø pro Tag, längster Tag; CSV-Export (Excel-kompatibel, Semikolon)
+- **Selbstheilung:** Der Agent prüft jede Minute den Dienst `timekpr.service`, aktiviert ihn bei Bedarf wieder (auch wenn er maskiert wurde) und startet ihn neu. Neustarts und Fehler erscheinen 24 h lang als Hinweis beim Rechner. Das läuft auch, wenn der Server nicht erreichbar ist.
+- **Control Panel ausgeblendet:** Die Menü-Starter „Timekpr-nExT Control Panel“ (normal und SU) werden über Overrides in `/usr/local/share/applications` versteckt (Paketdateien bleiben unangetastet, überlebt Updates). Der Client mit Restzeit-Anzeige bleibt sichtbar. Wieder einblenden: in `/etc/tk-agent.conf` `"hide_admin_gui": false` setzen.
 - Statusanzeige: „wartet auf Rechner“ → „übernommen“, Fehler von timekpra werden angezeigt
 - Als App auf dem Homescreen installierbar (Browser-Menü → „Zum Startbildschirm“)
 
