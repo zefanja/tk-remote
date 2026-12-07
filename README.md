@@ -17,12 +17,29 @@ Handy ──HTTPS──▶ tk-remote (Docker auf dem Server) ◀──alle 60 s�
 
 ## 1. Server (Docker / Portainer)
 
-1. `cp .env.example .env` und dort `APP_PASSWORD` und `AGENT_TOKEN` setzen (`openssl rand -hex 32`). Die `.env` ist per `.gitignore` vom Repo ausgeschlossen. In Portainer kannst du die Werte alternativ als Stack-Umgebungsvariablen eintragen.
-2. `docker compose up -d --build` (oder als Stack in Portainer, Ordner vorher auf den Server kopieren).
-3. Hinter deinen Reverse Proxy mit HTTPS hängen (Basic-Auth-Passwort sonst im Klartext im WLAN).
-4. Aufrufen: `https://zeit.deine-domain.lan` → Login `admin` / `APP_PASSWORD`.
+### Variante A: Portainer-Stack direkt aus dem Repo
 
-Daten liegen in `./data/tk-remote.db` (SQLite).
+1. Portainer → **Stacks → Add stack → Repository**
+2. Repository URL: `https://github.com/zefanja/tk-remote`, Reference: `refs/heads/main`, Compose path: `docker-compose.yml`
+3. Unter **Environment variables** eintragen (siehe `.env.example`):
+   `APP_PASSWORD`, `AGENT_TOKEN` (`openssl rand -hex 32`), optional `APP_USER`, `PORT`
+4. Optional „GitOps updates“ aktivieren, dann zieht Portainer neue Commits automatisch.
+5. **Deploy the stack.** Fehlt eine Pflichtvariable, bricht das Deployment mit „APP_PASSWORD fehlt“ bzw. „AGENT_TOKEN fehlt“ ab.
+
+### Variante B: Kommandozeile
+
+```sh
+git clone https://github.com/zefanja/tk-remote && cd tk-remote
+cp .env.example .env   # Werte eintragen
+docker compose up -d --build
+```
+
+### Danach
+
+- Hinter deinen Reverse Proxy mit HTTPS hängen (Basic-Auth-Passwort sonst im Klartext im WLAN).
+- Aufrufen: `https://zeit.deine-domain.lan` → Login `admin` / `APP_PASSWORD`.
+
+Daten liegen im Docker-Volume `tk-remote-data` (SQLite), bleiben also bei Updates und Neu-Deployments erhalten.
 
 ## 2. Agent auf jedem Rechner
 

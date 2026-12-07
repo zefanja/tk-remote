@@ -4,7 +4,15 @@ services:
     container_name: tk-remote
     restart: unless-stopped
     ports:
-      - "8000:8000"
-    env_file: .env   # APP_USER, APP_PASSWORD, AGENT_TOKEN – siehe .env.example
+      - "${PORT:-8000}:8000"
+    # Werte kommen aus den Stack-Umgebungsvariablen in Portainer
+    # oder aus einer .env-Datei neben dieser Datei (siehe .env.example)
+    environment:
+      APP_USER: ${APP_USER:-admin}
+      APP_PASSWORD: ${APP_PASSWORD:?APP_PASSWORD fehlt}
+      AGENT_TOKEN: ${AGENT_TOKEN:?AGENT_TOKEN fehlt}
     volumes:
-      - ./data:/data
+      - tk-remote-data:/data
+
+volumes:
+  tk-remote-data:
