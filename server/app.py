@@ -74,6 +74,10 @@ def init_db():
             );
             """
         )
+        # Migration: Geltungsbereich der Zeitkorrektur (Tag oder Woche)
+        cols = [r[1] for r in con.execute("PRAGMA table_info(commands)")]
+        if "scope" not in cols:
+            con.execute("ALTER TABLE commands ADD COLUMN scope TEXT NOT NULL DEFAULT 'day'")
 
 
 init_db()
@@ -206,11 +210,15 @@ def adjust(host: str, user: str, a: Adjust):
     if a.op not in {"+", "-", "="}:
         raise HTTPException(400, "op muss +, - oder = sein")
     with db() as con:
+        row = con.execute("SELECT config FROM user_config WHERE host=? AND user=?", (host, user)).fetchone()
+        mode = json.loads(row["config"]).get("mode", "day") if row else "day"
+        # Im Wochenmodus wirken +/− auf das Wochenkontingent; "Sperren" (=) immer auf heute
+        scope = "week" if mode == "week" and a.op in {"+", "-"} else "day"
         cur = con.execute(
-            "INSERT INTO commands (host, user, op, seconds, created) VALUES (?,?,?,?,?)",
-            (host, user, a.op, a.minutes * 60, time.time()),
+            "INSERT INTO commands (host, user, op, seconds, created, scope) VALUES (?,?,?,?,?,?)",
+            (host, user, a.op, a.minutes * 60, time.time(), scope),
         )
-    return {"id": cur.lastrowid}
+    return {"id": cur.lastrowid, "scope": scope}
 
 
 @app.get("/api/usage", dependencies=[Depends(require_user)])
@@ -251,7 +259,7 @@ def agent_poll(host: str):
             for r in con.execute("SELECT * FROM user_config WHERE host=?", (host,))
         }
         cmds = [
-            {"id": r["id"], "user": r["user"], "op": r["op"], "seconds": r["seconds"]}
+            {"id": r["id"], "user": r["user"], "op": r["op"], "seconds": r["seconds"], "scope": r["scope"]}
             for r in con.execute("SELECT * FROM commands WHERE host=? AND acked IS NULL ORDER BY id", (host,))
         ]
     return {"configs": configs, "commands": cmds}

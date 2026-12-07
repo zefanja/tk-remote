@@ -13,7 +13,7 @@ import subprocess
 import sys
 import urllib.request
 
-VERSION = "1.2"
+VERSION = "1.3"
 CONF_PATH = os.environ.get("TK_AGENT_CONF", "/etc/tk-agent.conf")
 STATE_PATH = os.environ.get("TK_AGENT_STATE", "/var/lib/tk-agent/state.json")
 TIMEKPRA = os.environ.get("TIMEKPRA", "timekpra")
@@ -82,6 +82,7 @@ USAGE_KEYS = {
     "left_day": "TIME_LEFT_DAY",
     "playtime_spent_day": "PLAYTIME_SPENT_DAY",
     "playtime_left_day": "PLAYTIME_LEFT_DAY",
+    "week_limit": "LIMIT_PER_WEEK",
 }
 
 
@@ -90,7 +91,29 @@ def usage_from_info(info):
     return {k: info[v] for k, v in USAGE_KEYS.items() if isinstance(info.get(v), int)}
 
 
-def apply_config(user, cfg):
+WEEK_MAX = 7 * 86400  # Timekpr-Standard = Woche unbegrenzt
+
+
+def week_id():
+    """Kalenderwoche wie Timekpr (Woche beginnt Montag)."""
+    y, w, _ = datetime.date.today().isocalendar()
+    return f"{y}-W{w:02d}"
+
+
+def week_bonus(state, user):
+    """Extrazeit dieser Woche in Sekunden (verfällt mit Wochenwechsel)."""
+    b = state.setdefault("week_bonus", {}).get(user)
+    return b["seconds"] if b and b.get("week") == week_id() else 0
+
+
+def apply_week_limit(state, user):
+    """Wochenlimit = Basis aus der Konfiguration + Extrazeit dieser Woche."""
+    base = state.setdefault("week_base", {}).get(user)
+    limit = WEEK_MAX if base is None else max(0, min(base + week_bonus(state, user), WEEK_MAX))
+    tk("--settimelimitweek", user, limit)
+
+
+def apply_config(user, cfg, state):
     days = cfg["days"]
     allowed = [d for d in range(1, 8) if days.get(str(d)) is not None]
     limits = [int(days[str(d)]) * 60 for d in allowed]
@@ -99,9 +122,22 @@ def apply_config(user, cfg):
     hours = range(int(cfg.get("hour_from", 0)), int(cfg.get("hour_to", 24)))
     tk("--setallowedhours", user, "ALL", ";".join(map(str, hours)))
     tk("--setlockouttype", user, cfg.get("lockout", "terminate"))
-    # Wochenkontingent; ohne Kontingent volle Woche = unbegrenzt (Timekpr-Standard)
+    # Wochenkontingent; ohne Kontingent volle Woche = unbegrenzt
     week = cfg.get("week_limit") if cfg.get("mode") == "week" else None
-    tk("--settimelimitweek", user, int(week) * 60 if week is not None else 7 * 86400)
+    state.setdefault("week_base", {})[user] = int(week) * 60 if week is not None else None
+    apply_week_limit(state, user)
+
+
+def apply_adjustment(cmd, state):
+    """Zeitkorrektur anwenden: auf die Woche (Wochenmodus) oder auf heute."""
+    user, op, secs = cmd["user"], cmd["op"], int(cmd["seconds"])
+    if cmd.get("scope") == "week" and state.get("week_base", {}).get(user) is not None and op in "+-":
+        # timekpra --settimeleft wirkt nur auf den Tag; für die Woche wird das Wochenlimit verschoben
+        bonus = week_bonus(state, user) + (secs if op == "+" else -secs)
+        state["week_bonus"][user] = {"week": week_id(), "seconds": bonus}
+        apply_week_limit(state, user)
+    else:
+        tk("--settimeleft", user, op, secs)
 
 
 def request(conf, method, path, body=None):
@@ -137,10 +173,20 @@ def main():
         if entry["version"] <= state["versions"].get(user, 0):
             continue
         try:
-            apply_config(user, entry["config"])
+            apply_config(user, entry["config"], state)
             state["versions"][user] = entry["version"]
         except Exception as e:
             errors[f"config:{user}"] = str(e)
+
+    # 1b. Wochenwechsel: Extrazeit der Vorwoche verfällt, Basis-Wochenlimit wiederherstellen
+    for user, b in list(state.get("week_bonus", {}).items()):
+        if b.get("week") != week_id():
+            del state["week_bonus"][user]
+            if user in users and b.get("seconds"):
+                try:
+                    apply_week_limit(state, user)
+                except Exception as e:
+                    errors[f"config:{user}"] = str(e)
 
     # 2. Einmalige Zeitkorrekturen (Extrazeit, sperren)
     for cmd in remote.get("commands", []):
@@ -149,7 +195,7 @@ def main():
             try:
                 if cmd["user"] not in users:
                     raise RuntimeError("Benutzer ist in Timekpr nicht bekannt")
-                tk("--settimeleft", cmd["user"], cmd["op"], cmd["seconds"])
+                apply_adjustment(cmd, state)
             except Exception as e:
                 errors[str(cid)] = str(e)
             state["applied_cmds"] = (state["applied_cmds"] + [cid])[-500:]
@@ -162,7 +208,7 @@ def main():
         "host": host,
         "date": datetime.date.today().isoformat(),  # lokales Datum des Rechners
         "users": infos,
-        "usage": {u: usage_from_info(i) for u, i in infos.items()},
+        "usage": {u: {**usage_from_info(i), "week_bonus": week_bonus(state, u)} for u, i in infos.items()},
         "applied_versions": state["versions"],
         "acked": acked,
         "errors": errors,

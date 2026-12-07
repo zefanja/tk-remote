@@ -75,6 +75,7 @@ sudo install -m 755 agent/tk-agent.py /usr/local/bin/tk-agent.py
 - **Konfiguration** wird nur angewendet, wenn du in der Webapp speicherst (neue Version). Änderungen direkt im Timekpr-Control-Panel bleiben bis zum nächsten Speichern in der Webapp erhalten.
 - Für Benutzer, die du in der Webapp noch nie gespeichert hast, ändert der Agent nichts – die Formularfelder sind mit dem aktuellen Timekpr-Stand vorbelegt.
 - **Wochenkontingent:** `timekpra --settimelimitweek`. Im Tagesmodus wird das Wochenlimit auf „unbegrenzt“ (volle Woche) zurückgesetzt.
+- **+/− Knöpfe** wirken je nach Modus: im Tagesmodus auf die Restzeit von heute (`--settimeleft`), im Wochenmodus auf das Wochenkontingent. Da `--settimeleft` laut Timekpr-Quellcode nur den Tagessaldo ändert, verschiebt der Agent dafür das Wochenlimit um die Extrazeit; sie verfällt automatisch mit Wochenwechsel (Montag). „Sperren“ gilt immer für heute.
 - **Extrazeit/Sperren** sind Einmal-Befehle für heute (`timekpra --settimeleft`). Sie heben das erlaubte Zeitfenster nicht auf.
 - Ist der Server nicht erreichbar, läuft Timekpr lokal mit der letzten Konfiguration weiter.
 - Zeitangaben gehen in Sekunden an timekpra (kompatibel auch mit älteren Versionen vor 0.5.9).

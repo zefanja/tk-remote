@@ -119,22 +119,27 @@ function userCard(host, name, u, hostInfo) {
   let badge = "";
   if (u.version) badge = cfgErr ? `<span class="badge err">Fehler</span>` : applied >= u.version ? `<span class="badge ok">übernommen</span>` : `<span class="badge pend">wartet auf Rechner</span>`;
   const cmds = (u.commands || []);
-  const pend = cmds.filter(c => !c.acked).map(c => `<div class="pending"><span>${c.op === "=" ? (c.seconds ? "Restzeit = " + fmt(c.seconds) : "Sperren") : c.op + fmt(c.seconds)} – wartet auf Rechner</span><button data-cancel="${c.id}">✕</button></div>`).join("");
+  const pend = cmds.filter(c => !c.acked).map(c => `<div class="pending"><span>${c.op === "=" ? (c.seconds ? "Restzeit = " + fmt(c.seconds) : "Sperren") : c.op + fmt(c.seconds) + (c.scope === "week" ? " diese Woche" : " heute")} – wartet auf Rechner</span><button data-cancel="${c.id}">✕</button></div>`).join("");
   const cmdErr = cmds.filter(c => c.error).map(c => `<div class="err">${esc(c.error)}</div>`).join("");
   const weekMode = cfg.mode === "week" && cfg.week_limit != null;
   const spentWeek = (u.usage || {}).spent_week ?? info.TIME_SPENT_WEEK;
-  const weekLeft = weekMode && spentWeek != null ? Math.max(0, cfg.week_limit * 60 - spentWeek) : null;
+  const usage = u.usage || {};
+  const bonus = usage.week_bonus || 0;
+  // effektives Wochenlimit vom Rechner (Basis + Extrazeit), sonst aus der Konfiguration
+  const weekLimit = usage.week_limit != null && usage.week_limit < 7 * 86400 ? usage.week_limit : cfg.week_limit * 60 + bonus;
+  const weekLeft = weekMode && spentWeek != null ? Math.max(0, weekLimit - spentWeek) : null;
   const rows = DAYS.map((d, i) => { const v = cfg.days[i+1] ?? cfg.days[String(i+1)]; return `<tr><td style="width:44px">${d}</td><td style="width:40px"><input type="checkbox" data-day="${i+1}" ${v != null ? "checked" : ""}></td><td><input type="number" min="0" max="1440" step="5" inputmode="numeric" data-min="${i+1}" value="${v ?? 0}"></td><td class="mute" style="width:36px">min</td></tr>`; }).join("");
   const opt = (v, l) => `<option value="${v}" ${cfg.lockout === v ? "selected" : ""}>${l}</option>`;
   return `
   <div class="card" data-host="${esc(host)}" data-user="${esc(name)}">
     <div class="row"><span class="user">${esc(name)}</span>${badge}</div>
     <div class="row" style="margin-top:6px"><span class="big">${fmt(info.TIME_LEFT_DAY)}</span><span class="mute">übrig heute</span></div>
-    ${weekMode ? `<div class="row"><span style="font-weight:600">${weekLeft == null ? "–" : fmt(weekLeft)}</span><span class="mute">übrig diese Woche (von ${fmt(cfg.week_limit * 60)})</span></div>` : ""}
+    ${weekMode ? `<div class="row"><span style="font-weight:600;white-space:nowrap">${weekLeft == null ? "–" : fmt(weekLeft)}</span><span class="mute">übrig diese Woche (von ${fmt(weekLimit)}${bonus ? `, davon ${bonus > 0 ? "+" : "−"}${fmt(Math.abs(bonus))} Extra` : ""})</span></div>` : ""}
     <div class="mute">genutzt heute: ${fmt(info.TIME_SPENT_DAY)}${info._live ? " · angemeldet" : ""}</div>
     ${weekChart(u.history, hostInfo.date)}
     <div class="totals mute"><span>Woche: ${fmt((u.usage || {}).spent_week)}</span><span>Monat: ${fmt((u.usage || {}).spent_month)}</span></div>
-    <div class="btns">
+    ${weekMode ? `<div class="mute" style="margin-top:10px">+/− ändern das Wochenkontingent, „Sperren“ gilt für heute.</div>` : ""}
+    <div class="btns"${weekMode ? ' style="margin-top:6px"' : ""}>
       <button data-adj="+" data-m="15">+15</button><button data-adj="+" data-m="30">+30</button><button data-adj="+" data-m="60">+60</button>
       <button data-adj="-" data-m="15">−15</button><button class="bad" data-adj="=" data-m="0">Sperren</button>
     </div>
