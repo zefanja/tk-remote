@@ -75,7 +75,9 @@ function configFromInfo(info) {
   for (let d = 1; d <= 7; d++) days[d] = null;
   allowed.forEach((d, i) => days[d] = limits[i] != null ? Math.round(limits[i]/60) : 120);
   if (!allowed.length) for (let d = 1; d <= 7; d++) days[d] = 120;
-  return { days, hour_from: 0, hour_to: 24, lockout: "terminate" };
+  const wk = +info.LIMIT_PER_WEEK;
+  const week = wk && wk < 7 * 86400 ? Math.round(wk / 60) : null;
+  return { days, hour_from: 0, hour_to: 24, lockout: "terminate", mode: week ? "week" : "day", week_limit: week };
 }
 
 function weekChart(history, hostDate) {
@@ -98,12 +100,16 @@ function userCard(host, name, u, hostInfo) {
   const cmds = (u.commands || []);
   const pend = cmds.filter(c => !c.acked).map(c => `<div class="pending"><span>${c.op === "=" ? (c.seconds ? "Restzeit = " + fmt(c.seconds) : "Sperren") : c.op + fmt(c.seconds)} – wartet auf Rechner</span><button data-cancel="${c.id}">✕</button></div>`).join("");
   const cmdErr = cmds.filter(c => c.error).map(c => `<div class="err">${esc(c.error)}</div>`).join("");
+  const weekMode = cfg.mode === "week" && cfg.week_limit != null;
+  const spentWeek = (u.usage || {}).spent_week ?? info.TIME_SPENT_WEEK;
+  const weekLeft = weekMode && spentWeek != null ? Math.max(0, cfg.week_limit * 60 - spentWeek) : null;
   const rows = DAYS.map((d, i) => { const v = cfg.days[i+1] ?? cfg.days[String(i+1)]; return `<tr><td style="width:44px">${d}</td><td style="width:40px"><input type="checkbox" data-day="${i+1}" ${v != null ? "checked" : ""}></td><td><input type="number" min="0" max="1440" step="5" inputmode="numeric" data-min="${i+1}" value="${v ?? 0}"></td><td class="mute" style="width:36px">min</td></tr>`; }).join("");
   const opt = (v, l) => `<option value="${v}" ${cfg.lockout === v ? "selected" : ""}>${l}</option>`;
   return `
   <div class="card" data-host="${esc(host)}" data-user="${esc(name)}">
     <div class="row"><span class="user">${esc(name)}</span>${badge}</div>
     <div class="row" style="margin-top:6px"><span class="big">${fmt(info.TIME_LEFT_DAY)}</span><span class="mute">übrig heute</span></div>
+    ${weekMode ? `<div class="row"><span style="font-weight:600">${weekLeft == null ? "–" : fmt(weekLeft)}</span><span class="mute">übrig diese Woche (von ${fmt(cfg.week_limit * 60)})</span></div>` : ""}
     <div class="mute">genutzt heute: ${fmt(info.TIME_SPENT_DAY)}${info._live ? " · angemeldet" : ""}</div>
     ${weekChart(u.history, hostInfo.date)}
     <div class="totals mute"><span>Woche: ${fmt((u.usage || {}).spent_week)}</span><span>Monat: ${fmt((u.usage || {}).spent_month)}</span></div>
@@ -114,6 +120,11 @@ function userCard(host, name, u, hostInfo) {
     ${pend}${cmdErr}${cfgErr ? `<div class="err">${esc(cfgErr)}</div>` : ""}
     <details data-key="${esc(key)}" ${openEditors.has(key) ? "open" : ""}>
       <summary>Limits bearbeiten</summary>
+      <div class="grid2" style="grid-template-columns:1fr 1fr">
+        <div><label class="s">Zeit festlegen</label><select data-mode><option value="day" ${cfg.mode !== "week" ? "selected" : ""}>pro Tag</option><option value="week" ${cfg.mode === "week" ? "selected" : ""}>pro Woche</option></select></div>
+        <div data-weekbox ${cfg.mode === "week" ? "" : "hidden"}><label class="s">Stunden pro Woche</label><input type="number" min="0" max="168" step="0.5" inputmode="decimal" data-week value="${cfg.week_limit != null ? Math.round(cfg.week_limit / 6) / 10 : 10}"></div>
+      </div>
+      <div class="mute" data-daylabel style="margin-top:10px">${cfg.mode === "week" ? "Erlaubte Tage und Höchstzeit pro Tag (1440 = unbegrenzt):" : "Erlaubte Tage und Zeit pro Tag:"}</div>
       <table>${rows}</table>
       <div class="grid2">
         <div><label class="s">erlaubt ab</label><input type="number" min="0" max="23" data-hf value="${cfg.hour_from}"></div>
@@ -144,6 +155,15 @@ async function load() {
 
 document.addEventListener("toggle", e => { const k = e.target.dataset?.key; if (k) e.target.open ? openEditors.add(k) : openEditors.delete(k); }, true);
 
+document.addEventListener("change", e => {
+  if (!e.target.matches("[data-mode]")) return;
+  const card = e.target.closest(".card"), week = e.target.value === "week";
+  card.querySelector("[data-weekbox]").hidden = !week;
+  card.querySelector("[data-daylabel]").textContent = week ? "Erlaubte Tage und Höchstzeit pro Tag (1440 = unbegrenzt):" : "Erlaubte Tage und Zeit pro Tag:";
+  // beim Wechsel auf Wochenkontingent Tageswerte auf unbegrenzt setzen, damit frei eingeteilt werden kann
+  if (week) card.querySelectorAll("[data-min]").forEach(i => i.value = 1440);
+});
+
 document.addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
   const card = b.closest(".card"); const base = card ? `/api/hosts/${encodeURIComponent(card.dataset.host)}/users/${encodeURIComponent(card.dataset.user)}` : "";
@@ -157,7 +177,10 @@ document.addEventListener("click", async e => {
     } else if (b.dataset.save != null) {
       const days = {};
       card.querySelectorAll("[data-day]").forEach(cb => { const d = cb.dataset.day; days[d] = cb.checked ? +card.querySelector(`[data-min="${d}"]`).value : null; });
-      await api("PUT", base + "/config", { days, hour_from: +card.querySelector("[data-hf]").value, hour_to: +card.querySelector("[data-ht]").value, lockout: card.querySelector("[data-lock]").value });
+      const mode = card.querySelector("[data-mode]").value;
+      const week_limit = mode === "week" ? Math.round(parseFloat(card.querySelector("[data-week]").value.replace(",", ".")) * 60) : null;
+      if (mode === "week" && !(week_limit >= 0)) throw new Error("Bitte Stunden pro Woche eingeben");
+      await api("PUT", base + "/config", { mode, week_limit, days, hour_from: +card.querySelector("[data-hf]").value, hour_to: +card.querySelector("[data-ht]").value, lockout: card.querySelector("[data-lock]").value });
       toast("Gespeichert");
     } else return;
     load();

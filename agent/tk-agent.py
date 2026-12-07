@@ -13,7 +13,7 @@ import subprocess
 import sys
 import urllib.request
 
-VERSION = "1.1"
+VERSION = "1.2"
 CONF_PATH = os.environ.get("TK_AGENT_CONF", "/etc/tk-agent.conf")
 STATE_PATH = os.environ.get("TK_AGENT_STATE", "/var/lib/tk-agent/state.json")
 TIMEKPRA = os.environ.get("TIMEKPRA", "timekpra")
@@ -99,6 +99,9 @@ def apply_config(user, cfg):
     hours = range(int(cfg.get("hour_from", 0)), int(cfg.get("hour_to", 24)))
     tk("--setallowedhours", user, "ALL", ";".join(map(str, hours)))
     tk("--setlockouttype", user, cfg.get("lockout", "terminate"))
+    # Wochenkontingent; ohne Kontingent volle Woche = unbegrenzt (Timekpr-Standard)
+    week = cfg.get("week_limit") if cfg.get("mode") == "week" else None
+    tk("--settimelimitweek", user, int(week) * 60 if week is not None else 7 * 86400)
 
 
 def request(conf, method, path, body=None):

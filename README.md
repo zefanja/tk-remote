@@ -11,6 +11,7 @@ Handy ──HTTPS──▶ tk-remote (Docker auf dem Server) ◀──alle 60 s�
 
 - Übersicht aller Rechner und Timekpr-Benutzer: Restzeit heute, genutzte Zeit, zuletzt gemeldet
 - Schnellknöpfe: +15 / +30 / +60 / −15 Minuten, **Sperren** (Restzeit = 0)
+- Zeit **pro Tag** oder **pro Woche** festlegen. Beim Wochenkontingent teilen die Kinder die Stunden frei ein; optional mit Höchstzeit pro Tag. Timekpr zählt die Woche ab Montag.
 - Limits bearbeiten: Minuten pro Wochentag (Tag abhaken = gesperrt), erlaubtes Zeitfenster, Aktion bei Ablauf
 - Verbrauchte Zeit: heute, Woche, Monat und ein 7-Tage-Verlauf pro Benutzer. Der Server speichert die Tageswerte dauerhaft, abrufbar als JSON unter `/api/usage?days=30` (optional `&host=…&user=…`)
 - Statusanzeige: „wartet auf Rechner“ → „übernommen“, Fehler von timekpra werden angezeigt
@@ -73,6 +74,7 @@ sudo install -m 755 agent/tk-agent.py /usr/local/bin/tk-agent.py
 
 - **Konfiguration** wird nur angewendet, wenn du in der Webapp speicherst (neue Version). Änderungen direkt im Timekpr-Control-Panel bleiben bis zum nächsten Speichern in der Webapp erhalten.
 - Für Benutzer, die du in der Webapp noch nie gespeichert hast, ändert der Agent nichts – die Formularfelder sind mit dem aktuellen Timekpr-Stand vorbelegt.
+- **Wochenkontingent:** `timekpra --settimelimitweek`. Im Tagesmodus wird das Wochenlimit auf „unbegrenzt“ (volle Woche) zurückgesetzt.
 - **Extrazeit/Sperren** sind Einmal-Befehle für heute (`timekpra --settimeleft`). Sie heben das erlaubte Zeitfenster nicht auf.
 - Ist der Server nicht erreichbar, läuft Timekpr lokal mit der letzten Konfiguration weiter.
 - Zeitangaben gehen in Sekunden an timekpra (kompatibel auch mit älteren Versionen vor 0.5.9).

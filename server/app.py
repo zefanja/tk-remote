@@ -100,6 +100,9 @@ class UserConfig(BaseModel):
     hour_from: int = Field(0, ge=0, le=23)
     hour_to: int = Field(24, ge=1, le=24)  # exklusiv
     lockout: str = "terminate"
+    mode: str = "day"  # "day" = Tageslimits, "week" = Wochenkontingent
+    # Wochenkontingent in Minuten (nur bei mode="week"); Tageswerte gelten dann als Obergrenze pro Tag
+    week_limit: int | None = Field(None, ge=0, le=7 * 1440)
 
 
 class Adjust(BaseModel):
@@ -182,6 +185,12 @@ def set_config(host: str, user: str, cfg: UserConfig):
         if v is not None and not 0 <= v <= 1440:
             raise HTTPException(400, "Minuten müssen zwischen 0 und 1440 liegen")
     cfg.days = days
+    if cfg.mode not in {"day", "week"}:
+        raise HTTPException(400, "Modus muss 'day' oder 'week' sein")
+    if cfg.mode == "week" and cfg.week_limit is None:
+        raise HTTPException(400, "Bitte ein Wochenkontingent angeben")
+    if cfg.mode == "day":
+        cfg.week_limit = None
     with db() as con:
         row = con.execute("SELECT version FROM user_config WHERE host=? AND user=?", (host, user)).fetchone()
         version = (row["version"] if row else 0) + 1
