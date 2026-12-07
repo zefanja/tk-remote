@@ -1,0 +1,10 @@
+services:
+  tk-remote:
+    build: ./server
+    container_name: tk-remote
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file: .env   # APP_USER, APP_PASSWORD, AGENT_TOKEN – siehe .env.example
+    volumes:
+      - ./data:/data

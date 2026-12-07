@@ -1,0 +1,10 @@
+[Unit]
+Description=tk-agent jede Minute ausführen
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

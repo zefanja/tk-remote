@@ -1,0 +1,8 @@
+[Unit]
+Description=tk-agent: Timekpr-Konfiguration vom Server holen
+After=network-online.target timekpr.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/bin/tk-agent.py

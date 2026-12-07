@@ -1,0 +1,64 @@
+# tk-remote – Timekpr-nExT vom Handy steuern
+
+Kleine Webapp auf dem Homeserver + Agent auf jedem Rechner.
+Die Rechner holen sich **jede Minute** die gewünschte Konfiguration ab (Pull-Modell) und melden Restzeit/Nutzung zurück. Der Server braucht also keinen Zugriff auf die Rechner (kein SSH, keine offenen Ports auf den PCs).
+
+```
+Handy ──HTTPS──▶ tk-remote (Docker auf dem Server) ◀──alle 60 s── tk-agent (root, systemd) ──▶ timekpra
+```
+
+## Funktionen
+
+- Übersicht aller Rechner und Timekpr-Benutzer: Restzeit heute, genutzte Zeit, zuletzt gemeldet
+- Schnellknöpfe: +15 / +30 / +60 / −15 Minuten, **Sperren** (Restzeit = 0)
+- Limits bearbeiten: Minuten pro Wochentag (Tag abhaken = gesperrt), erlaubtes Zeitfenster, Aktion bei Ablauf
+- Statusanzeige: „wartet auf Rechner“ → „übernommen“, Fehler von timekpra werden angezeigt
+- Als App auf dem Homescreen installierbar (Browser-Menü → „Zum Startbildschirm“)
+
+## 1. Server (Docker / Portainer)
+
+1. `cp .env.example .env` und dort `APP_PASSWORD` und `AGENT_TOKEN` setzen (`openssl rand -hex 32`). Die `.env` ist per `.gitignore` vom Repo ausgeschlossen. In Portainer kannst du die Werte alternativ als Stack-Umgebungsvariablen eintragen.
+2. `docker compose up -d --build` (oder als Stack in Portainer, Ordner vorher auf den Server kopieren).
+3. Hinter deinen Reverse Proxy mit HTTPS hängen (Basic-Auth-Passwort sonst im Klartext im WLAN).
+4. Aufrufen: `https://zeit.deine-domain.lan` → Login `admin` / `APP_PASSWORD`.
+
+Daten liegen in `./data/tk-remote.db` (SQLite).
+
+## 2. Agent auf jedem Rechner
+
+Voraussetzung: timekpr-next ist installiert und die Kinder-Benutzer sind in Timekpr angelegt.
+
+```sh
+scp -r agent/ rechner:/tmp/tk-agent
+ssh rechner
+cd /tmp/tk-agent
+sudo sh install.sh https://zeit.deine-domain.lan DEIN_AGENT_TOKEN kinder-pc
+```
+
+Das Skript installiert `/usr/local/bin/tk-agent.py`, schreibt `/etc/tk-agent.conf` (nur für root lesbar) und aktiviert den systemd-Timer. Der Rechner erscheint danach sofort in der Webapp.
+
+Benutzer werden automatisch aus `/var/lib/timekpr/config/timekpr.*.conf` erkannt. Alternativ in `/etc/tk-agent.conf` festlegen: `"users": ["anna", "ben"]`.
+
+**Nützlich:**
+```sh
+sudo /usr/local/bin/tk-agent.py          # einmal manuell ausführen
+journalctl -u tk-agent -n 50             # Log
+systemctl list-timers tk-agent.timer     # läuft der Timer?
+```
+
+## Verhalten / Hinweise
+
+- **Konfiguration** wird nur angewendet, wenn du in der Webapp speicherst (neue Version). Änderungen direkt im Timekpr-Control-Panel bleiben bis zum nächsten Speichern in der Webapp erhalten.
+- Für Benutzer, die du in der Webapp noch nie gespeichert hast, ändert der Agent nichts – die Formularfelder sind mit dem aktuellen Timekpr-Stand vorbelegt.
+- **Extrazeit/Sperren** sind Einmal-Befehle für heute (`timekpra --settimeleft`). Sie heben das erlaubte Zeitfenster nicht auf.
+- Ist der Server nicht erreichbar, läuft Timekpr lokal mit der letzten Konfiguration weiter.
+- Zeitangaben gehen in Sekunden an timekpra (kompatibel auch mit älteren Versionen vor 0.5.9).
+- Sicherheit: Das Kinderkonto darf **kein sudo** haben, sonst kann es Agent und Timekpr abschalten.
+
+## Erster Test (empfohlen)
+
+Die timekpra-Aufrufe entsprechen der Dokumentation, wurden aber nur gegen ein simuliertes timekpra getestet. Daher beim ersten Rechner:
+
+1. In der Webapp ein Limit speichern, eine Minute warten.
+2. `sudo timekpra --userinfo BENUTZER` prüfen, ob Tage/Limits/Stunden stimmen.
+3. „+15“ drücken, nach einer Minute `TIME_LEFT_DAY` prüfen.

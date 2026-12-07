@@ -1,0 +1,9 @@
+{
+  "name": "Bildschirmzeit",
+  "short_name": "Bildschirmzeit",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f5f3",
+  "theme_color": "#1f6f5c",
+  "icons": []
+}

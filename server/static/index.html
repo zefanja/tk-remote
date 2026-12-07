@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f6f5c">
+<link rel="manifest" href="/manifest.webmanifest">
+<title>Bildschirmzeit</title>
+<style>
+  :root { --bg:#f4f5f3; --card:#fff; --ink:#1d2421; --mute:#6b7570; --acc:#1f6f5c; --warn:#b4541a; --bad:#a32020; --line:#e3e6e3; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141816; --card:#1d2321; --ink:#e7ece9; --mute:#93a09a; --line:#2c3431; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--ink); padding:12px 12px 40px; }
+  h1 { font-size:20px; margin:4px 4px 12px; display:flex; justify-content:space-between; align-items:center; }
+  h1 small { font-size:12px; color:var(--mute); font-weight:400; }
+  h2 { font-size:14px; text-transform:uppercase; letter-spacing:.06em; color:var(--mute); margin:20px 4px 8px; display:flex; justify-content:space-between; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:10px; }
+  .row { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+  .user { font-weight:600; font-size:18px; }
+  .big { font-size:30px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .mute { color:var(--mute); font-size:13px; }
+  .btns { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; margin-top:12px; }
+  button { font:inherit; border:1px solid var(--line); background:var(--bg); color:var(--ink); border-radius:10px; padding:10px 0; }
+  button:active { transform:scale(.97); }
+  button.acc { background:var(--acc); color:#fff; border-color:var(--acc); }
+  button.bad { color:var(--bad); }
+  .badge { font-size:12px; padding:2px 8px; border-radius:99px; background:var(--line); }
+  .badge.ok { background:#d8efe6; color:#1f6f5c; } .badge.pend { background:#fbe9d9; color:var(--warn); } .badge.err { background:#f6dada; color:var(--bad); }
+  @media (prefers-color-scheme: dark) { .badge.ok{background:#21443a;color:#9fe0c7} .badge.pend{background:#4a3220;color:#f2b98c} .badge.err{background:#4a2222;color:#f0a0a0} }
+  details { margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
+  summary { cursor:pointer; color:var(--acc); font-weight:600; }
+  table { width:100%; border-collapse:collapse; margin-top:8px; }
+  td { padding:4px 2px; }
+  input[type=number], select { font:inherit; width:100%; padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink); }
+  input[type=checkbox] { width:22px; height:22px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-top:10px; align-items:end; }
+  label.s { font-size:12px; color:var(--mute); display:block; margin-bottom:2px; }
+  .err { color:var(--bad); font-size:13px; margin-top:6px; white-space:pre-wrap; }
+  .pending { font-size:13px; color:var(--warn); margin-top:8px; display:flex; justify-content:space-between; align-items:center; }
+  .pending button { padding:2px 10px; font-size:13px; }
+  .offline { opacity:.6; }
+  #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:10px 16px; border-radius:10px; display:none; }
+</style>
+</head>
+<body>
+<h1>Bildschirmzeit <small id="updated"></small></h1>
+<div id="app"><p class="mute">Lade …</p></div>
+<div id="toast"></div>
+
+<script>
+const DAYS = ["Mo","Di","Mi","Do","Fr","Sa","So"];
+let STATE = null, openEditors = new Set();
+
+const fmt = s => { if (s == null || isNaN(s)) return "–"; s = Math.max(0, +s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60); return h ? `${h} h ${String(m).padStart(2,"0")} min` : `${m} min`; };
+const ago = t => { if (!t) return "nie"; const d = (STATE.now - t); if (d < 90) return "gerade eben"; if (d < 3600) return `vor ${Math.round(d/60)} min`; if (d < 86400) return `vor ${Math.round(d/3600)} h`; return `vor ${Math.round(d/86400)} Tagen`; };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const toast = msg => { const t = document.getElementById("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 2500); };
+
+async function api(method, url, body) {
+  const r = await fetch(url, { method, headers: {"Content-Type":"application/json"}, body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) { let d = await r.text(); try { d = JSON.parse(d).detail; } catch {} throw new Error(typeof d === "string" ? d : JSON.stringify(d)); }
+  return r.json();
+}
+
+function configFromInfo(info) {
+  // Vorbelegung aus dem aktuellen Timekpr-Stand des Rechners
+  const days = {}; const allowed = String(info.ALLOWED_WEEKDAYS ?? "").split(";").filter(Boolean);
+  const limits = String(info.LIMITS_PER_WEEKDAYS ?? "").split(";").filter(Boolean);
+  for (let d = 1; d <= 7; d++) days[d] = null;
+  allowed.forEach((d, i) => days[d] = limits[i] != null ? Math.round(limits[i]/60) : 120);
+  if (!allowed.length) for (let d = 1; d <= 7; d++) days[d] = 120;
+  return { days, hour_from: 0, hour_to: 24, lockout: "terminate" };
+}
+
+function userCard(host, name, u, hostInfo) {
+  const info = u.info || {}, key = `${host}/${name}`;
+  const cfg = u.config || configFromInfo(info);
+  const applied = (hostInfo.applied_versions || {})[name] || 0;
+  const cfgErr = (hostInfo.errors || {})[`config:${name}`];
+  let badge = "";
+  if (u.version) badge = cfgErr ? `<span class="badge err">Fehler</span>` : applied >= u.version ? `<span class="badge ok">übernommen</span>` : `<span class="badge pend">wartet auf Rechner</span>`;
+  const cmds = (u.commands || []);
+  const pend = cmds.filter(c => !c.acked).map(c => `<div class="pending"><span>${c.op === "=" ? (c.seconds ? "Restzeit = " + fmt(c.seconds) : "Sperren") : c.op + fmt(c.seconds)} – wartet auf Rechner</span><button data-cancel="${c.id}">✕</button></div>`).join("");
+  const cmdErr = cmds.filter(c => c.error).map(c => `<div class="err">${esc(c.error)}</div>`).join("");
+  const rows = DAYS.map((d, i) => { const v = cfg.days[i+1] ?? cfg.days[String(i+1)]; return `<tr><td style="width:44px">${d}</td><td style="width:40px"><input type="checkbox" data-day="${i+1}" ${v != null ? "checked" : ""}></td><td><input type="number" min="0" max="1440" step="5" inputmode="numeric" data-min="${i+1}" value="${v ?? 0}"></td><td class="mute" style="width:36px">min</td></tr>`; }).join("");
+  const opt = (v, l) => `<option value="${v}" ${cfg.lockout === v ? "selected" : ""}>${l}</option>`;
+  return `
+  <div class="card" data-host="${esc(host)}" data-user="${esc(name)}">
+    <div class="row"><span class="user">${esc(name)}</span>${badge}</div>
+    <div class="row" style="margin-top:6px"><span class="big">${fmt(info.TIME_LEFT_DAY)}</span><span class="mute">übrig heute</span></div>
+    <div class="mute">genutzt: ${fmt(info.TIME_SPENT_DAY)}${info._live ? " · angemeldet" : ""}</div>
+    <div class="btns">
+      <button data-adj="+" data-m="15">+15</button><button data-adj="+" data-m="30">+30</button><button data-adj="+" data-m="60">+60</button>
+      <button data-adj="-" data-m="15">−15</button><button class="bad" data-adj="=" data-m="0">Sperren</button>
+    </div>
+    ${pend}${cmdErr}${cfgErr ? `<div class="err">${esc(cfgErr)}</div>` : ""}
+    <details data-key="${esc(key)}" ${openEditors.has(key) ? "open" : ""}>
+      <summary>Limits bearbeiten</summary>
+      <table>${rows}</table>
+      <div class="grid2">
+        <div><label class="s">erlaubt ab</label><input type="number" min="0" max="23" data-hf value="${cfg.hour_from}"></div>
+        <div><label class="s">bis (Uhr)</label><input type="number" min="1" max="24" data-ht value="${cfg.hour_to}"></div>
+        <div><label class="s">bei Ablauf</label><select data-lock>${opt("terminate","Abmelden")}${opt("lock","Sperren")}${opt("suspend","Standby")}${opt("shutdown","Ausschalten")}</select></div>
+      </div>
+      <button class="acc" data-save style="width:100%;margin-top:12px">Speichern</button>
+    </details>
+  </div>`;
+}
+
+function render() {
+  const hosts = STATE.hosts, names = Object.keys(hosts);
+  document.getElementById("updated").textContent = new Date(STATE.now*1000).toLocaleTimeString("de-DE", {hour:"2-digit", minute:"2-digit"});
+  if (!names.length) { document.getElementById("app").innerHTML = `<div class="card mute">Noch kein Rechner hat sich gemeldet. Installiere den Agent auf einem Rechner (siehe README).</div>`; return; }
+  document.getElementById("app").innerHTML = names.map(h => {
+    const hi = hosts[h], offline = !hi.last_seen || STATE.now - hi.last_seen > 600;
+    const users = Object.entries(hi.users || {});
+    return `<section class="${offline ? "offline" : ""}"><h2><span>🖥 ${esc(h)}</span><span>${offline ? "offline · " : ""}${ago(hi.last_seen)}</span></h2>
+      ${users.length ? users.map(([n, u]) => userCard(h, n, u, hi)).join("") : `<div class="card mute">Keine Timekpr-Benutzer gefunden.</div>`}</section>`;
+  }).join("");
+}
+
+async function load() {
+  try { STATE = await api("GET", "/api/state"); render(); }
+  catch (e) { toast("Fehler: " + e.message); }
+}
+
+document.addEventListener("toggle", e => { const k = e.target.dataset?.key; if (k) e.target.open ? openEditors.add(k) : openEditors.delete(k); }, true);
+
+document.addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const card = b.closest(".card"); const base = card ? `/api/hosts/${encodeURIComponent(card.dataset.host)}/users/${encodeURIComponent(card.dataset.user)}` : "";
+  try {
+    if (b.dataset.adj) {
+      if (b.dataset.adj === "=" && !confirm(`${card.dataset.user} jetzt sperren?`)) return;
+      await api("POST", base + "/adjust", { op: b.dataset.adj, minutes: +b.dataset.m });
+      toast("Gesendet – wird beim nächsten Abruf übernommen");
+    } else if (b.dataset.cancel) {
+      await api("DELETE", `/api/commands/${b.dataset.cancel}`);
+    } else if (b.dataset.save != null) {
+      const days = {};
+      card.querySelectorAll("[data-day]").forEach(cb => { const d = cb.dataset.day; days[d] = cb.checked ? +card.querySelector(`[data-min="${d}"]`).value : null; });
+      await api("PUT", base + "/config", { days, hour_from: +card.querySelector("[data-hf]").value, hour_to: +card.querySelector("[data-ht]").value, lockout: card.querySelector("[data-lock]").value });
+      toast("Gespeichert");
+    } else return;
+    load();
+  } catch (err) { toast("Fehler: " + err.message); }
+});
+
+load();
+setInterval(() => { if (!document.activeElement || !document.activeElement.matches("input,select")) load(); }, 15000);
+</script>
+</body>
+</html>
