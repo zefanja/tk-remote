@@ -14,6 +14,7 @@ Handy ──HTTPS──▶ tk-remote (Docker auf dem Server) ◀──alle 60 s�
 - Zeit **pro Tag** oder **pro Woche** festlegen. Beim Wochenkontingent teilen die Kinder die Stunden frei ein; optional mit Höchstzeit pro Tag. Timekpr zählt die Woche ab Montag.
 - Limits bearbeiten: Minuten pro Wochentag (Tag abhaken = gesperrt), erlaubtes Zeitfenster, Aktion bei Ablauf
 - Verbrauchte Zeit: heute, Woche, Monat und ein 7-Tage-Verlauf pro Benutzer. Der Server speichert die Tageswerte dauerhaft, abrufbar als JSON unter `/api/usage?days=30` (optional `&host=…&user=…`)
+- **Auswertung** (Reiter oben): letzte 4 Kalenderwochen pro Kind – Wochensummen mit Limit-Linie, Tagesübersicht als Raster (Mo–So), Gesamt, Ø pro Tag, längster Tag; CSV-Export (Excel-kompatibel, Semikolon)
 - Statusanzeige: „wartet auf Rechner“ → „übernommen“, Fehler von timekpra werden angezeigt
 - Als App auf dem Homescreen installierbar (Browser-Menü → „Zum Startbildschirm“)
 

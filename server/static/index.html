@@ -62,21 +62,70 @@
     td { padding:2px; }
     details table { width:auto; }
     details table td:nth-child(3) { width:130px; }
-    #toast { bottom:28px; }
+    .tabs { display:inline-flex; background:var(--line); border-radius:10px; padding:3px; gap:2px; margin:0 0 6px; }
+  .tabs button { border:0; background:transparent; padding:6px 14px; font-size:14px; border-radius:8px; color:var(--mute); }
+  .tabs button.on { background:var(--card); color:var(--ink); font-weight:600; box-shadow:0 1px 2px rgba(0,0,0,.08); }
+  .toolbar { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+  .toolbar .dl { padding:6px 12px; font-size:14px; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:10px; }
+  .stats div { background:var(--bg); border-radius:10px; padding:8px 10px; }
+  .stats b { display:block; font-size:16px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .stats span { font-size:12px; color:var(--mute); }
+  .wbars { position:relative; display:grid; grid-template-columns:repeat(4,1fr); gap:12px; align-items:end; height:150px; margin-top:16px; padding-top:18px; border-bottom:1px solid var(--line); }
+  .wbars .col { display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; }
+  .wbars .val { font-size:12px; font-variant-numeric:tabular-nums; margin-bottom:3px; white-space:nowrap; }
+  .wbars i { display:block; width:100%; max-width:44px; background:var(--acc); border-radius:4px 4px 0 0; min-height:2px; }
+  .wbars .cur i { opacity:.55; }
+  .wbars .limit { position:absolute; left:0; right:0; border-top:2px dashed var(--warn); pointer-events:none; }
+  .wbars .limit span { position:absolute; right:0; top:-17px; font-size:11px; color:var(--warn); background:var(--card); padding:0 3px; }
+  .wlabels { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; text-align:center; font-size:12px; color:var(--mute); margin-top:4px; }
+  .heat { display:grid; grid-template-columns:44px repeat(7,1fr); gap:3px; margin-top:16px; font-size:12px; }
+  .heat .h { color:var(--mute); text-align:center; }
+  .heat .wk { color:var(--mute); align-self:center; }
+  .heat .c { border-radius:5px; text-align:center; padding:7px 0; font-variant-numeric:tabular-nums; }
+  .heat .c.future { background:transparent; border:1px dashed var(--line); color:transparent; }
+  .legend { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--mute); margin-top:8px; justify-content:flex-end; }
+  .legend i { width:16px; height:10px; border-radius:3px; display:inline-block; }
+  #toast { bottom:28px; }
   }
+  .tabs { display:inline-flex; background:var(--line); border-radius:10px; padding:3px; gap:2px; margin:0 0 6px; }
+  .tabs button { border:0; background:transparent; padding:6px 14px; font-size:14px; border-radius:8px; color:var(--mute); }
+  .tabs button.on { background:var(--card); color:var(--ink); font-weight:600; box-shadow:0 1px 2px rgba(0,0,0,.08); }
+  .toolbar { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+  .toolbar .dl { padding:6px 12px; font-size:14px; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:10px; }
+  .stats div { background:var(--bg); border-radius:10px; padding:8px 10px; }
+  .stats b { display:block; font-size:16px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .stats span { font-size:12px; color:var(--mute); }
+  .wbars { position:relative; display:grid; grid-template-columns:repeat(4,1fr); gap:12px; align-items:end; height:150px; margin-top:16px; padding-top:18px; border-bottom:1px solid var(--line); }
+  .wbars .col { display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; }
+  .wbars .val { font-size:12px; font-variant-numeric:tabular-nums; margin-bottom:3px; white-space:nowrap; }
+  .wbars i { display:block; width:100%; max-width:44px; background:var(--acc); border-radius:4px 4px 0 0; min-height:2px; }
+  .wbars .cur i { opacity:.55; }
+  .wbars .limit { position:absolute; left:0; right:0; border-top:2px dashed var(--warn); pointer-events:none; }
+  .wbars .limit span { position:absolute; right:0; top:-17px; font-size:11px; color:var(--warn); background:var(--card); padding:0 3px; }
+  .wlabels { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; text-align:center; font-size:12px; color:var(--mute); margin-top:4px; }
+  .heat { display:grid; grid-template-columns:44px repeat(7,1fr); gap:3px; margin-top:16px; font-size:12px; }
+  .heat .h { color:var(--mute); text-align:center; }
+  .heat .wk { color:var(--mute); align-self:center; }
+  .heat .c { border-radius:5px; text-align:center; padding:7px 0; font-variant-numeric:tabular-nums; }
+  .heat .c.future { background:transparent; border:1px dashed var(--line); color:transparent; }
+  .legend { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--mute); margin-top:8px; justify-content:flex-end; }
+  .legend i { width:16px; height:10px; border-radius:3px; display:inline-block; }
   #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:10px 16px; border-radius:10px; display:none; }
 </style>
 </head>
 <body>
 <div class="wrap">
 <h1>Bildschirmzeit <small id="updated"></small></h1>
+<div class="toolbar"><div class="tabs"><button data-view="overview" class="on">Übersicht</button><button data-view="report">Auswertung</button></div><button class="dl" data-csv hidden>CSV exportieren</button></div>
 <div id="app"><p class="mute">Lade …</p></div>
 </div>
 <div id="toast"></div>
 
 <script>
 const DAYS = ["Mo","Di","Mi","Do","Fr","Sa","So"];
-let STATE = null, openEditors = new Set();
+let STATE = null, openEditors = new Set(), VIEW = "overview", USAGE = [];
 
 const fmt = s => { if (s == null || isNaN(s)) return "–"; s = Math.max(0, +s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60); return h ? `${h} h ${String(m).padStart(2,"0")} min` : `${m} min`; };
 const ago = t => { if (!t) return "nie"; const d = (STATE.now - t); if (d < 90) return "gerade eben"; if (d < 3600) return `vor ${Math.round(d/60)} min`; if (d < 86400) return `vor ${Math.round(d/3600)} h`; return `vor ${Math.round(d/86400)} Tagen`; };
@@ -163,6 +212,7 @@ function userCard(host, name, u, hostInfo) {
 }
 
 function render() {
+  if (VIEW === "report") return renderReport();
   const hosts = STATE.hosts, names = Object.keys(hosts);
   document.getElementById("updated").textContent = new Date(STATE.now*1000).toLocaleTimeString("de-DE", {hour:"2-digit", minute:"2-digit"});
   if (!names.length) { document.getElementById("app").innerHTML = `<div class="card mute">Noch kein Rechner hat sich gemeldet. Installiere den Agent auf einem Rechner (siehe README).</div>`; return; }
@@ -174,8 +224,92 @@ function render() {
   }).join("");
 }
 
+// ---------------------------------------------------------------- Auswertung (4 Wochen)
+const isoLocal = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+function isoWeek(d) { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const day = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - day); const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return Math.ceil(((t - y0) / 86400000 + 1) / 7); }
+const fmtShort = s => { s = Math.round(s / 60); return s >= 60 ? `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}` : `${s}`; };
+
+function reportWeeks() {
+  const today = new Date(); today.setHours(12, 0, 0, 0);
+  const monday = addDays(today, -((today.getDay() + 6) % 7));
+  return [3, 2, 1, 0].map(i => { const start = addDays(monday, -7 * i); return { start, kw: isoWeek(start), days: [...Array(7)].map((_, j) => { const d = addDays(start, j); return { iso: isoLocal(d), future: d > today }; }) }; });
+}
+
+function weekLimitOf(cfg) {
+  if (!cfg) return null;
+  if (cfg.mode === "week" && cfg.week_limit != null) return cfg.week_limit * 60;
+  const vals = Object.values(cfg.days || {}).map(v => v == null ? 0 : Math.min(v, 1440) * 60);
+  const sum = vals.reduce((a, b) => a + b, 0);
+  return sum && sum < 7 * 86400 ? sum : null;
+}
+
+function heatColor(frac) {
+  // sequentiell: eine Farbe (Akzent), hell → dunkel
+  const pct = Math.round(12 + frac * 88);
+  return `background:color-mix(in srgb, var(--acc) ${pct}%, var(--card));color:${pct > 55 ? "#fff" : "var(--ink)"}`;
+}
+
+function reportCard(host, user, cfg) {
+  const weeks = reportWeeks();
+  const by = {}; USAGE.filter(r => r.host === host && r.user === user).forEach(r => by[r.date] = r.spent);
+  const totals = weeks.map(w => w.days.reduce((a, d) => a + (by[d.iso] || 0), 0));
+  const pastDays = weeks.flatMap(w => w.days).filter(d => !d.future);
+  const total = totals.reduce((a, b) => a + b, 0);
+  const maxDay = pastDays.reduce((m, d) => (by[d.iso] || 0) > m.s ? { s: by[d.iso], iso: d.iso } : m, { s: 0, iso: null });
+  const limit = weekLimitOf(cfg);
+  const scaleMax = Math.max(3600, limit || 0, ...totals) * 1.05;
+  const H = 132, PH = H - 40; // Gesamthöhe / Höhe für Balken (Rest: Werte-Label + Abstand)
+  const bars = weeks.map((w, i) => `<div class="col ${i === 3 ? "cur" : ""}" title="KW ${w.kw}: ${fmt(totals[i])}"><span class="val">${fmt(totals[i])}</span><i style="height:${Math.round(totals[i] / scaleMax * PH)}px"></i></div>`).join("");
+  const limitLine = limit ? `<div class="limit" style="bottom:${Math.round(limit / scaleMax * PH)}px"><span>Limit ${fmt(limit)}</span></div>` : "";
+  const dayMax = Math.max(1800, ...pastDays.map(d => by[d.iso] || 0));
+  const heat = `<div class="h"></div>${DAYS.map(d => `<div class="h">${d}</div>`).join("")}` + weeks.map(w => `<div class="wk">KW ${w.kw}</div>` + w.days.map(d => {
+    if (d.future) return `<div class="c future">·</div>`;
+    const v = by[d.iso] || 0;
+    const [y, m, dd] = d.iso.split("-");
+    return `<div class="c" style="${heatColor(v / dayMax)}" title="${dd}.${m}.${y}: ${fmt(v)}">${fmtShort(v)}</div>`;
+  }).join("")).join("");
+  const maxLabel = maxDay.iso ? `${maxDay.iso.slice(8)}.${maxDay.iso.slice(5,7)}.` : "";
+  return `<div class="card">
+    <div class="row"><span class="user">${esc(user)}</span><span class="mute">🖥 ${esc(host)}</span></div>
+    <div class="stats">
+      <div><b>${fmt(total)}</b><span>gesamt</span></div>
+      <div><b>${fmt(pastDays.length ? total / pastDays.length : 0)}</b><span>Ø pro Tag</span></div>
+      <div><b>${fmt(maxDay.s)}</b><span>längster Tag${maxLabel ? " (" + maxLabel + ")" : ""}</span></div>
+    </div>
+    <div class="mute" style="margin-top:14px">Nutzung pro Woche</div>
+    <div class="wbars" style="height:${H}px">${bars}${limitLine}</div>
+    <div class="wlabels">${weeks.map((w, i) => `<span>KW ${w.kw}${i === 3 ? " (läuft)" : ""}</span>`).join("")}</div>
+    <div class="mute" style="margin-top:16px">Nutzung pro Tag (Minuten bzw. h:mm)</div>
+    <div class="heat">${heat}</div>
+    <div class="legend">wenig <i style="${heatColor(0)}"></i><i style="${heatColor(.5)}"></i><i style="${heatColor(1)}"></i> viel</div>
+  </div>`;
+}
+
+function renderReport() {
+  const pairs = new Map();
+  Object.entries(STATE.hosts).forEach(([h, hi]) => Object.entries(hi.users || {}).forEach(([u, d]) => pairs.set(`${h}\u0000${u}`, { h, u, cfg: d.config })));
+  USAGE.forEach(r => { const k = `${r.host}\u0000${r.user}`; if (!pairs.has(k)) pairs.set(k, { h: r.host, u: r.user, cfg: null }); });
+  const list = [...pairs.values()].sort((a, b) => a.u.localeCompare(b.u) || a.h.localeCompare(b.h));
+  document.getElementById("app").innerHTML = list.length
+    ? `<div class="users" style="margin-top:12px">${list.map(p => reportCard(p.h, p.u, p.cfg)).join("")}</div>`
+    : `<div class="card mute" style="margin-top:12px">Noch keine Nutzungsdaten vorhanden.</div>`;
+}
+
+function exportCsv() {
+  const rows = [["Datum", "Rechner", "Benutzer", "Minuten", "PlayTime-Minuten"], ...USAGE.map(r => [r.date, r.host, r.user, Math.round(r.spent / 60), Math.round(r.playtime_spent / 60)])];
+  const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(";")).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+  a.download = `bildschirmzeit-${isoLocal(new Date())}.csv`; a.click(); URL.revokeObjectURL(a.href);
+}
+
 async function load() {
-  try { STATE = await api("GET", "/api/state"); render(); }
+  try {
+    if (VIEW === "report") { const [st, us] = await Promise.all([api("GET", "/api/state"), api("GET", "/api/usage?days=29")]); STATE = st; USAGE = us; }
+    else STATE = await api("GET", "/api/state");
+    render();
+  }
   catch (e) { toast("Fehler: " + e.message); }
 }
 
@@ -192,6 +326,13 @@ document.addEventListener("change", e => {
 
 document.addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.view) {
+    VIEW = b.dataset.view;
+    document.querySelectorAll("[data-view]").forEach(x => x.classList.toggle("on", x === b));
+    document.querySelector("[data-csv]").hidden = VIEW !== "report";
+    return load();
+  }
+  if (b.dataset.csv != null) return exportCsv();
   const card = b.closest(".card"); const base = card ? `/api/hosts/${encodeURIComponent(card.dataset.host)}/users/${encodeURIComponent(card.dataset.user)}` : "";
   try {
     if (b.dataset.adj) {
