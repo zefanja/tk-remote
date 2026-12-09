@@ -14,7 +14,7 @@ import sys
 import time
 import urllib.request
 
-VERSION = "1.5"
+VERSION = "1.6"
 CONF_PATH = os.environ.get("TK_AGENT_CONF", "/etc/tk-agent.conf")
 STATE_PATH = os.environ.get("TK_AGENT_STATE", "/var/lib/tk-agent/state.json")
 TIMEKPRA = os.environ.get("TIMEKPRA", "timekpra")
@@ -193,9 +193,11 @@ def apply_config(user, cfg, state):
     hours = range(int(cfg.get("hour_from", 0)), int(cfg.get("hour_to", 24)))
     tk("--setallowedhours", user, "ALL", ";".join(map(str, hours)))
     tk("--setlockouttype", user, cfg.get("lockout", "terminate"))
-    # Wochen-/Monatskontingent je nach Modus; der jeweils andere Zeitraum wird unbegrenzt
+    # Wochen- und Monatslimit gelten zusätzlich zu den Tageslimits (None = unbegrenzt).
+    # Alte Konfigurationen mit "mode": nur das Limit des gewählten Modus.
+    mode = cfg.get("mode")
     for period in PERIODS:
-        value = cfg.get(f"{period}_limit") if cfg.get("mode") == period else None
+        value = cfg.get(f"{period}_limit") if mode in (None, "day", period) else None
         state.setdefault(f"{period}_base", {})[user] = int(value) * 60 if value is not None else None
         apply_period_limit(state, period, user)
 
@@ -204,6 +206,15 @@ def apply_adjustment(cmd, state):
     """Zeitkorrektur anwenden: auf Woche/Monat (je nach Modus) oder auf heute."""
     user, op, secs = cmd["user"], cmd["op"], int(cmd["seconds"])
     period = cmd.get("scope")
+    if period == "all" and op in "+-":
+        # Extrazeit soll nutzbar sein, egal welches Limit gerade greift: Tag, Woche und Monat anpassen
+        tk("--settimeleft", user, op, secs)
+        for p in PERIODS:
+            if state.get(f"{p}_base", {}).get(user) is not None:
+                bonus = period_bonus(state, p, user) + (secs if op == "+" else -secs)
+                state[f"{p}_bonus"][user] = {"period": PERIODS[p][2](), "seconds": bonus}
+                apply_period_limit(state, p, user)
+        return
     if period in PERIODS and state.get(f"{period}_base", {}).get(user) is not None and op in "+-":
         # timekpra --settimeleft wirkt nur auf den Tag; für Woche/Monat wird das Limit verschoben
         bonus = period_bonus(state, period, user) + (secs if op == "+" else -secs)
