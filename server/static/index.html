@@ -157,8 +157,8 @@ function configFromInfo(info) {
 
 // Kontingent-Zeiträume
 const PER = {
-  week:  { name: "Woche", cur: "diese Woche", max: 7 * 86400, hours: 168, spent: "spent_week", info: "TIME_SPENT_WEEK" },
-  month: { name: "Monat", cur: "diesen Monat", max: 31 * 86400, hours: 744, spent: "spent_month", info: "TIME_SPENT_MONTH" },
+  week:  { name: "Woche", cur: "diese Woche", max: 7 * 86400, hours: 168, spent: "spent_week", info: "TIME_SPENT_WEEK", lim: "LIMIT_PER_WEEK", greift: "Wochenlimit" },
+  month: { name: "Monat", cur: "diesen Monat", max: 31 * 86400, hours: 744, spent: "spent_month", info: "TIME_SPENT_MONTH", lim: "LIMIT_PER_MONTH", greift: "Monatslimit" },
 };
 // Alte Konfigurationen (mit "mode") auf gleichzeitig geltende Limits abbilden
 const limitOf = (cfg, p) => cfg[p + "_limit"] != null && (!cfg.mode || cfg.mode === "day" || cfg.mode === p) ? cfg[p + "_limit"] : null;
@@ -183,14 +183,27 @@ function userCard(host, name, u, hostInfo) {
   const cmds = (u.commands || []);
   const pend = cmds.filter(c => !c.acked).map(c => `<div class="pending"><span>${c.op === "=" ? (c.seconds ? "Restzeit = " + fmt(c.seconds) : "Sperren") : c.op + fmt(c.seconds) + (PER[c.scope] ? " " + PER[c.scope].cur : c.scope === "all" ? "" : " heute")} – wartet auf Rechner</span><button data-cancel="${c.id}">✕</button></div>`).join("");
   const cmdErr = cmds.filter(c => c.error).map(c => `<div class="err">${esc(c.error)}</div>`).join("");
-  const pers = Object.keys(PER).filter(p => limitOf(cfg, p) != null);  // aktive Wochen-/Monatslimits
+  // Wochen-/Monatslimit: maßgeblich ist, was der Rechner meldet (auch wenn im Control Panel gesetzt);
+  // solange eine neue Einstellung noch nicht übernommen ist, der Wert aus der Konfiguration.
+  const usage0 = u.usage || {};
+  const pending = u.version && ((hostInfo.applied_versions || {})[name] || 0) < u.version;
+  const perInfo = Object.fromEntries(Object.entries(PER).map(([p, P]) => {
+    const bonus = usage0[p + "_bonus"] || 0, spent = usage0[P.spent] ?? info[P.info];
+    const reported = usage0[p + "_limit"] ?? info[P.lim];
+    const cfgLim = limitOf(cfg, p);
+    let lim = null;
+    if (pending && u.config) lim = cfgLim != null ? cfgLim * 60 + bonus : null;
+    else if (reported != null && +reported < P.max) lim = +reported;
+    else if (reported == null && cfgLim != null) lim = cfgLim * 60 + bonus;
+    return [p, lim == null ? null : { lim, bonus, left: spent != null ? Math.max(0, lim - spent) : null }];
+  }));
+  const pers = Object.keys(PER).filter(p => perInfo[p]);  // aktive Wochen-/Monatslimits
+  // Timekpr meldet als Tagesrest nur Tageslimit/Uhrzeit – wirksam ist das Minimum aller Limits
+  let leftToday = info.TIME_LEFT_DAY, binding = null;
+  pers.forEach(p => { const l = perInfo[p].left; if (l != null && (leftToday == null || l < leftToday)) { leftToday = l; binding = PER[p].greift; } });
   const usage = u.usage || {};
   const perLines = pers.map(p => {
-    const P = PER[p], bonus = usage[p + "_bonus"] || 0, spent = usage[P.spent] ?? info[P.info];
-    // effektives Limit vom Rechner (Basis + Extrazeit), sonst aus der Konfiguration
-    const reported = usage[p + "_limit"];
-    const lim = reported != null && reported < P.max ? reported : limitOf(cfg, p) * 60 + bonus;
-    const left = spent != null ? Math.max(0, lim - spent) : null;
+    const P = PER[p], { lim, bonus, left } = perInfo[p];
     return `<div class="row"><span style="font-weight:600;white-space:nowrap">${left == null ? "–" : fmt(left)}</span><span class="mute">übrig ${P.cur} (von ${fmt(lim)}${bonus ? `, davon ${bonus > 0 ? "+" : "−"}${fmt(Math.abs(bonus))} Extra` : ""})</span></div>`;
   }).join("");
   const rows = DAYS.map((d, i) => { const v = cfg.days[i+1] ?? cfg.days[String(i+1)]; return `<tr><td style="width:44px">${d}</td><td style="width:40px"><input type="checkbox" data-day="${i+1}" ${v != null ? "checked" : ""}></td><td><input type="number" min="0" max="1440" step="5" inputmode="numeric" data-min="${i+1}" value="${v ?? 0}"></td><td class="mute" style="width:36px">min</td></tr>`; }).join("");
@@ -198,7 +211,7 @@ function userCard(host, name, u, hostInfo) {
   return `
   <div class="card" data-host="${esc(host)}" data-user="${esc(name)}">
     <div class="row"><span class="user">${esc(name)}</span>${badge}</div>
-    <div class="row" style="margin-top:6px"><span class="big">${fmt(info.TIME_LEFT_DAY)}</span><span class="mute">übrig heute</span></div>
+    <div class="row" style="margin-top:6px"><span class="big">${fmt(leftToday)}</span><span class="mute">übrig heute${binding ? ` · ${binding} greift` : ""}</span></div>
     ${perLines}
     <div class="mute">genutzt heute: ${fmt(info.TIME_SPENT_DAY)}${info._live ? " · angemeldet" : ""}</div>
     ${weekChart(u.history, hostInfo.date)}
