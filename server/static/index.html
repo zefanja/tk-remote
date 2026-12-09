@@ -311,7 +311,13 @@ function reportCard(host, user, cfg) {
   const by = {}; USAGE.filter(r => r.host === host && r.user === user).forEach(r => by[r.date] = r.spent);
   const totals = weeks.map(w => w.days.reduce((a, d) => a + (by[d.iso] || 0), 0));
   const pastDays = weeks.flatMap(w => w.days).filter(d => !d.future);
+  // Durchschnitt erst ab dem ersten Tag mit registrierter Nutzung (bis einschließlich heute);
+  // Tage danach ohne Nutzung zählen als 0
+  const firstIdx = pastDays.findIndex(d => (by[d.iso] || 0) > 0);
+  const avgDays = firstIdx < 0 ? [] : pastDays.slice(firstIdx);
+  const since = firstIdx > 0 ? `seit ${avgDays[0].iso.slice(8)}.${avgDays[0].iso.slice(5, 7)}.` : "";
   const total = totals.reduce((a, b) => a + b, 0);
+  const avg = avgDays.length ? total / avgDays.length : 0;
   const maxDay = pastDays.reduce((m, d) => (by[d.iso] || 0) > m.s ? { s: by[d.iso], iso: d.iso } : m, { s: 0, iso: null });
   const limit = weekLimitOf(cfg);
   const uu = ((STATE.hosts[host] || {}).users || {})[user] || {}, us = uu.usage || {};
@@ -333,7 +339,7 @@ function reportCard(host, user, cfg) {
     <div class="row"><span class="user">${esc(user)}</span><span class="mute">🖥 ${esc(host)}</span></div>
     <div class="stats">
       <div><b>${fmt(total)}</b><span>gesamt</span></div>
-      <div><b>${fmt(pastDays.length ? total / pastDays.length : 0)}</b><span>Ø pro Tag</span></div>
+      <div title="${avgDays.length} Tage"><b>${fmt(avg)}</b><span>Ø pro Tag${since ? ` (${since})` : ""}</span></div>
       <div><b>${fmt(maxDay.s)}</b><span>längster Tag${maxLabel ? " (" + maxLabel + ")" : ""}</span></div>
     </div>
     ${monthLine}
