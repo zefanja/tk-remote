@@ -104,9 +104,10 @@ class UserConfig(BaseModel):
     hour_from: int = Field(0, ge=0, le=23)
     hour_to: int = Field(24, ge=1, le=24)  # exklusiv
     lockout: str = "terminate"
-    mode: str = "day"  # "day" = Tageslimits, "week" = Wochenkontingent
-    # Wochenkontingent in Minuten (nur bei mode="week"); Tageswerte gelten dann als Obergrenze pro Tag
+    mode: str = "day"  # "day" = Tageslimits, "week" = Wochen-, "month" = Monatskontingent
+    # Kontingente in Minuten (nur im passenden Modus); Tageswerte gelten dann als Obergrenze pro Tag
     week_limit: int | None = Field(None, ge=0, le=7 * 1440)
+    month_limit: int | None = Field(None, ge=0, le=31 * 1440)
 
 
 class Adjust(BaseModel):
@@ -193,11 +194,15 @@ def set_config(host: str, user: str, cfg: UserConfig):
         if v is not None and not 0 <= v <= 1440:
             raise HTTPException(400, "Minuten müssen zwischen 0 und 1440 liegen")
     cfg.days = days
-    if cfg.mode not in {"day", "week"}:
-        raise HTTPException(400, "Modus muss 'day' oder 'week' sein")
+    if cfg.mode not in {"day", "week", "month"}:
+        raise HTTPException(400, "Modus muss 'day', 'week' oder 'month' sein")
+    if cfg.mode == "month" and cfg.month_limit is None:
+        raise HTTPException(400, "Bitte ein Monatskontingent angeben")
+    if cfg.mode != "month":
+        cfg.month_limit = None
     if cfg.mode == "week" and cfg.week_limit is None:
         raise HTTPException(400, "Bitte ein Wochenkontingent angeben")
-    if cfg.mode == "day":
+    if cfg.mode != "week":
         cfg.week_limit = None
     with db() as con:
         row = con.execute("SELECT version FROM user_config WHERE host=? AND user=?", (host, user)).fetchone()
@@ -216,8 +221,8 @@ def adjust(host: str, user: str, a: Adjust):
     with db() as con:
         row = con.execute("SELECT config FROM user_config WHERE host=? AND user=?", (host, user)).fetchone()
         mode = json.loads(row["config"]).get("mode", "day") if row else "day"
-        # Im Wochenmodus wirken +/− auf das Wochenkontingent; "Sperren" (=) immer auf heute
-        scope = "week" if mode == "week" and a.op in {"+", "-"} else "day"
+        # Im Wochen-/Monatsmodus wirken +/− auf das Kontingent; "Sperren" (=) immer auf heute
+        scope = mode if mode in {"week", "month"} and a.op in {"+", "-"} else "day"
         cur = con.execute(
             "INSERT INTO commands (host, user, op, seconds, created, scope) VALUES (?,?,?,?,?,?)",
             (host, user, a.op, a.minutes * 60, time.time(), scope),

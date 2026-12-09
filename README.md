@@ -11,7 +11,7 @@ Handy ──HTTPS──▶ tk-remote (Docker auf dem Server) ◀──alle 60 s�
 
 - Übersicht aller Rechner und Timekpr-Benutzer: Restzeit heute, genutzte Zeit, zuletzt gemeldet
 - Schnellknöpfe: +15 / +30 / +60 / −15 Minuten, **Sperren** (Restzeit = 0)
-- Zeit **pro Tag** oder **pro Woche** festlegen. Beim Wochenkontingent teilen die Kinder die Stunden frei ein; optional mit Höchstzeit pro Tag. Timekpr zählt die Woche ab Montag.
+- Zeit **pro Tag**, **pro Woche** oder **pro Monat** festlegen. Bei Wochen-/Monatskontingent teilen die Kinder die Stunden frei ein; optional mit Höchstzeit pro Tag. Timekpr zählt die Woche ab Montag, den Monat ab dem 1.
 - Limits bearbeiten: Minuten pro Wochentag (Tag abhaken = gesperrt), erlaubtes Zeitfenster, Aktion bei Ablauf
 - Verbrauchte Zeit: heute, Woche, Monat und ein 7-Tage-Verlauf pro Benutzer. Der Server speichert die Tageswerte dauerhaft, abrufbar als JSON unter `/api/usage?days=30` (optional `&host=…&user=…`)
 - **Auswertung** (Reiter oben): letzte 4 Kalenderwochen pro Kind – Wochensummen mit Limit-Linie, Tagesübersicht als Raster (Mo–So), Gesamt, Ø pro Tag, längster Tag; CSV-Export (Excel-kompatibel, Semikolon)
@@ -77,8 +77,8 @@ sudo install -m 755 agent/tk-agent.py /usr/local/bin/tk-agent.py
 
 - **Konfiguration** wird nur angewendet, wenn du in der Webapp speicherst (neue Version). Änderungen direkt im Timekpr-Control-Panel bleiben bis zum nächsten Speichern in der Webapp erhalten.
 - Für Benutzer, die du in der Webapp noch nie gespeichert hast, ändert der Agent nichts – die Formularfelder sind mit dem aktuellen Timekpr-Stand vorbelegt.
-- **Wochenkontingent:** `timekpra --settimelimitweek`. Im Tagesmodus wird das Wochenlimit auf „unbegrenzt“ (volle Woche) zurückgesetzt.
-- **+/− Knöpfe** wirken je nach Modus: im Tagesmodus auf die Restzeit von heute (`--settimeleft`), im Wochenmodus auf das Wochenkontingent. Da `--settimeleft` laut Timekpr-Quellcode nur den Tagessaldo ändert, verschiebt der Agent dafür das Wochenlimit um die Extrazeit; sie verfällt automatisch mit Wochenwechsel (Montag). „Sperren“ gilt immer für heute.
+- **Wochen-/Monatskontingent:** `timekpra --settimelimitweek` bzw. `--settimelimitmonth`. Der jeweils nicht gewählte Zeitraum wird auf „unbegrenzt“ zurückgesetzt.
+- **+/− Knöpfe** wirken je nach Modus: im Tagesmodus auf die Restzeit von heute (`--settimeleft`), im Wochen-/Monatsmodus auf das jeweilige Kontingent. Da `--settimeleft` laut Timekpr-Quellcode nur den Tagessaldo ändert, verschiebt der Agent dafür das Wochenlimit um die Extrazeit; sie verfällt automatisch mit dem Wochen- bzw. Monatswechsel. „Sperren“ gilt immer für heute.
 - **Extrazeit/Sperren** sind Einmal-Befehle für heute (`timekpra --settimeleft`). Sie heben das erlaubte Zeitfenster nicht auf.
 - Ist der Server nicht erreichbar, läuft Timekpr lokal mit der letzten Konfiguration weiter.
 - Zeitangaben gehen in Sekunden an timekpra (kompatibel auch mit älteren Versionen vor 0.5.9).

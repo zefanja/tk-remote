@@ -14,7 +14,7 @@ import sys
 import time
 import urllib.request
 
-VERSION = "1.4"
+VERSION = "1.5"
 CONF_PATH = os.environ.get("TK_AGENT_CONF", "/etc/tk-agent.conf")
 STATE_PATH = os.environ.get("TK_AGENT_STATE", "/var/lib/tk-agent/state.json")
 TIMEKPRA = os.environ.get("TIMEKPRA", "timekpra")
@@ -143,6 +143,7 @@ USAGE_KEYS = {
     "playtime_spent_day": "PLAYTIME_SPENT_DAY",
     "playtime_left_day": "PLAYTIME_LEFT_DAY",
     "week_limit": "LIMIT_PER_WEEK",
+    "month_limit": "LIMIT_PER_MONTH",
 }
 
 
@@ -151,26 +152,36 @@ def usage_from_info(info):
     return {k: info[v] for k, v in USAGE_KEYS.items() if isinstance(info.get(v), int)}
 
 
-WEEK_MAX = 7 * 86400  # Timekpr-Standard = Woche unbegrenzt
-
-
 def week_id():
     """Kalenderwoche wie Timekpr (Woche beginnt Montag)."""
     y, w, _ = datetime.date.today().isocalendar()
     return f"{y}-W{w:02d}"
 
 
-def week_bonus(state, user):
-    """Extrazeit dieser Woche in Sekunden (verfällt mit Wochenwechsel)."""
-    b = state.setdefault("week_bonus", {}).get(user)
-    return b["seconds"] if b and b.get("week") == week_id() else 0
+def month_id():
+    return datetime.date.today().strftime("%Y-%m")
 
 
-def apply_week_limit(state, user):
-    """Wochenlimit = Basis aus der Konfiguration + Extrazeit dieser Woche."""
-    base = state.setdefault("week_base", {}).get(user)
-    limit = WEEK_MAX if base is None else max(0, min(base + week_bonus(state, user), WEEK_MAX))
-    tk("--settimelimitweek", user, limit)
+# Zeiträume mit Kontingent: Höchstwert (= unbegrenzt, Timekpr-Standard), timekpra-Option, Perioden-ID
+PERIODS = {
+    "week": (7 * 86400, "--settimelimitweek", week_id),
+    "month": (31 * 86400, "--settimelimitmonth", month_id),
+}
+
+
+def period_bonus(state, period, user):
+    """Extrazeit des laufenden Zeitraums in Sekunden (verfällt beim Wechsel)."""
+    b = state.setdefault(f"{period}_bonus", {}).get(user)
+    current = PERIODS[period][2]()
+    return b["seconds"] if b and b.get("period", b.get("week")) == current else 0
+
+
+def apply_period_limit(state, period, user):
+    """Limit = Basis aus der Konfiguration + Extrazeit des laufenden Zeitraums."""
+    maximum, flag, _ = PERIODS[period]
+    base = state.setdefault(f"{period}_base", {}).get(user)
+    limit = maximum if base is None else max(0, min(base + period_bonus(state, period, user), maximum))
+    tk(flag, user, limit)
 
 
 def apply_config(user, cfg, state):
@@ -182,20 +193,22 @@ def apply_config(user, cfg, state):
     hours = range(int(cfg.get("hour_from", 0)), int(cfg.get("hour_to", 24)))
     tk("--setallowedhours", user, "ALL", ";".join(map(str, hours)))
     tk("--setlockouttype", user, cfg.get("lockout", "terminate"))
-    # Wochenkontingent; ohne Kontingent volle Woche = unbegrenzt
-    week = cfg.get("week_limit") if cfg.get("mode") == "week" else None
-    state.setdefault("week_base", {})[user] = int(week) * 60 if week is not None else None
-    apply_week_limit(state, user)
+    # Wochen-/Monatskontingent je nach Modus; der jeweils andere Zeitraum wird unbegrenzt
+    for period in PERIODS:
+        value = cfg.get(f"{period}_limit") if cfg.get("mode") == period else None
+        state.setdefault(f"{period}_base", {})[user] = int(value) * 60 if value is not None else None
+        apply_period_limit(state, period, user)
 
 
 def apply_adjustment(cmd, state):
-    """Zeitkorrektur anwenden: auf die Woche (Wochenmodus) oder auf heute."""
+    """Zeitkorrektur anwenden: auf Woche/Monat (je nach Modus) oder auf heute."""
     user, op, secs = cmd["user"], cmd["op"], int(cmd["seconds"])
-    if cmd.get("scope") == "week" and state.get("week_base", {}).get(user) is not None and op in "+-":
-        # timekpra --settimeleft wirkt nur auf den Tag; für die Woche wird das Wochenlimit verschoben
-        bonus = week_bonus(state, user) + (secs if op == "+" else -secs)
-        state["week_bonus"][user] = {"week": week_id(), "seconds": bonus}
-        apply_week_limit(state, user)
+    period = cmd.get("scope")
+    if period in PERIODS and state.get(f"{period}_base", {}).get(user) is not None and op in "+-":
+        # timekpra --settimeleft wirkt nur auf den Tag; für Woche/Monat wird das Limit verschoben
+        bonus = period_bonus(state, period, user) + (secs if op == "+" else -secs)
+        state[f"{period}_bonus"][user] = {"period": PERIODS[period][2](), "seconds": bonus}
+        apply_period_limit(state, period, user)
     else:
         tk("--settimeleft", user, op, secs)
 
@@ -248,15 +261,16 @@ def main():
         except Exception as e:
             errors[f"config:{user}"] = str(e)
 
-    # 1b. Wochenwechsel: Extrazeit der Vorwoche verfällt, Basis-Wochenlimit wiederherstellen
-    for user, b in list(state.get("week_bonus", {}).items()):
-        if b.get("week") != week_id():
-            del state["week_bonus"][user]
-            if user in users and b.get("seconds"):
-                try:
-                    apply_week_limit(state, user)
-                except Exception as e:
-                    errors[f"config:{user}"] = str(e)
+    # 1b. Wochen-/Monatswechsel: Extrazeit verfällt, Basislimit wiederherstellen
+    for period, (_, _, current_id) in PERIODS.items():
+        for user, b in list(state.get(f"{period}_bonus", {}).items()):
+            if b.get("period", b.get("week")) != current_id():
+                del state[f"{period}_bonus"][user]
+                if user in users and b.get("seconds"):
+                    try:
+                        apply_period_limit(state, period, user)
+                    except Exception as e:
+                        errors[f"config:{user}"] = str(e)
 
     # 2. Einmalige Zeitkorrekturen (Extrazeit, sperren)
     for cmd in remote.get("commands", []):
@@ -278,7 +292,10 @@ def main():
         "host": host,
         "date": datetime.date.today().isoformat(),  # lokales Datum des Rechners
         "users": infos,
-        "usage": {u: {**usage_from_info(i), "week_bonus": week_bonus(state, u)} for u, i in infos.items()},
+        "usage": {
+            u: {**usage_from_info(i), **{f"{p}_bonus": period_bonus(state, p, u) for p in PERIODS}}
+            for u, i in infos.items()
+        },
         "applied_versions": state["versions"],
         "acked": acked,
         "errors": errors,
