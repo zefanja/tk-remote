@@ -17,7 +17,7 @@
   .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:10px; }
   .row { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
   .user { font-weight:600; font-size:18px; }
-  .big { font-size:30px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .big { font-size:30px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .mute { color:var(--mute); font-size:13px; }
   .btns { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; margin-top:12px; }
   button { font:inherit; border:1px solid var(--line); background:var(--bg); color:var(--ink); border-radius:10px; padding:10px 0; }
@@ -128,7 +128,24 @@
 
 <script>
 const DAYS = ["Mo","Di","Mi","Do","Fr","Sa","So"];
-let STATE = null, openEditors = new Set(), VIEW = "overview", USAGE = [];
+let STATE = null, openEditors = new Set(), VIEW = "overview", USAGE = [], SHOW_ALL = false;
+try { SHOW_ALL = localStorage.getItem("tk-show-all") === "1"; } catch {}
+
+// Benutzer in Timekpr-Standardeinstellung (keine Limits) – werden ausgeblendet
+function isUnlimited(u) {
+  if (u.config) return false;  // in der Webapp verwaltet
+  const i = u.info || {};
+  if (!Object.keys(i).length) return false;  // (noch) keine Daten → lieber anzeigen
+  const days = String(i.ALLOWED_WEEKDAYS ?? "").split(";").filter(Boolean);
+  const limits = String(i.LIMITS_PER_WEEKDAYS ?? "").split(";").filter(Boolean).map(Number);
+  if (days.length < 7 || limits.some(v => v < 86400)) return false;
+  if (i.LIMIT_PER_WEEK != null && +i.LIMIT_PER_WEEK < 7 * 86400) return false;
+  if (i.LIMIT_PER_MONTH != null && +i.LIMIT_PER_MONTH < 31 * 86400) return false;
+  for (let d = 1; d <= 7; d++) { const h = i["ALLOWED_HOURS_" + d]; if (h != null && String(h).split(";").filter(Boolean).length < 24) return false; }
+  if (String(i.PLAYTIME_ENABLED) === "True") return false;
+  return true;
+}
+const hiddenToggle = n => n ? `<div class="mute" style="margin:6px 4px 0"><button class="dl" data-showall style="padding:4px 10px;font-size:13px">${SHOW_ALL ? "Benutzer ohne Limits ausblenden" : `${n} Benutzer ohne Limits anzeigen`}</button></div>` : "";
 
 const fmt = s => { if (s == null || isNaN(s)) return "–"; s = Math.max(0, +s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60); return h ? `${h} h ${String(m).padStart(2,"0")} min` : `${m} min`; };
 const ago = t => { if (!t) return "nie"; const d = (STATE.now - t); if (d < 90) return "gerade eben"; if (d < 3600) return `vor ${Math.round(d/60)} min`; if (d < 86400) return `vor ${Math.round(d/3600)} h`; return `vor ${Math.round(d/86400)} Tagen`; };
@@ -246,7 +263,9 @@ function render() {
   if (!names.length) { document.getElementById("app").innerHTML = `<div class="card mute">Noch kein Rechner hat sich gemeldet. Installiere den Agent auf einem Rechner (siehe README).</div>`; return; }
   document.getElementById("app").innerHTML = names.map(h => {
     const hi = hosts[h], offline = !hi.last_seen || STATE.now - hi.last_seen > 600;
-    const users = Object.entries(hi.users || {});
+    const all = Object.entries(hi.users || {});
+    const users = SHOW_ALL ? all : all.filter(([, u]) => !isUnlimited(u));
+    const nHidden = all.filter(([, u]) => isUnlimited(u)).length;
     const svc = hi.service || "", gui = (hi.errors || {}).gui, ev = hi.service_event;
     const evText = ev && STATE.now - ev.time < 86400
       ? (ev.status.startsWith("failed") ? "konnte nicht gestartet werden" : ev.status.includes("wieder aktiviert") ? "war deaktiviert und wurde wieder aktiviert" : "war gestoppt und wurde neu gestartet") : "";
@@ -254,7 +273,7 @@ function render() {
       : evText ? `<div class="hostwarn">Timekpr-Dienst ${evText} (${ago(ev.time)}).</div>` : "";
     return `<section class="${offline ? "offline" : ""}"><h2><span>🖥 ${esc(h)}</span><span>${offline ? "offline · " : ""}${ago(hi.last_seen)}</span></h2>
       ${warn}${gui ? `<div class="hostwarn bad">${esc(gui)}</div>` : ""}
-      <div class="users">${users.length ? users.map(([n, u]) => userCard(h, n, u, hi)).join("") : `<div class="card mute">Keine Timekpr-Benutzer gefunden.</div>`}</div></section>`;
+      <div class="users">${users.length ? users.map(([n, u]) => userCard(h, n, u, hi)).join("") : all.length ? "" : `<div class="card mute">Keine Timekpr-Benutzer gefunden.</div>`}</div>${hiddenToggle(nHidden)}</section>`;
   }).join("");
 }
 
@@ -328,13 +347,18 @@ function reportCard(host, user, cfg) {
 }
 
 function renderReport() {
-  const pairs = new Map();
-  Object.entries(STATE.hosts).forEach(([h, hi]) => Object.entries(hi.users || {}).forEach(([u, d]) => pairs.set(`${h}\u0000${u}`, { h, u, cfg: d.config })));
-  USAGE.forEach(r => { const k = `${r.host}\u0000${r.user}`; if (!pairs.has(k)) pairs.set(k, { h: r.host, u: r.user, cfg: null }); });
+  const pairs = new Map(), hidden = new Set();
+  Object.entries(STATE.hosts).forEach(([h, hi]) => Object.entries(hi.users || {}).forEach(([u, d]) => {
+    const k = `${h}\u0000${u}`;
+    if (!SHOW_ALL && isUnlimited(d)) hidden.add(k); else pairs.set(k, { h, u, cfg: d.config });
+  }));
+  USAGE.forEach(r => { const k = `${r.host}\u0000${r.user}`; if (!pairs.has(k) && !hidden.has(k)) pairs.set(k, { h: r.host, u: r.user, cfg: null }); });
+  const nHidden = Object.values(STATE.hosts).reduce((a, hi) => a + Object.values(hi.users || {}).filter(isUnlimited).length, 0);
   const list = [...pairs.values()].sort((a, b) => a.u.localeCompare(b.u) || a.h.localeCompare(b.h));
   document.getElementById("app").innerHTML = list.length
     ? `<div class="users" style="margin-top:12px">${list.map(p => reportCard(p.h, p.u, p.cfg)).join("")}</div>`
     : `<div class="card mute" style="margin-top:12px">Noch keine Nutzungsdaten vorhanden.</div>`;
+  document.getElementById("app").insertAdjacentHTML("beforeend", hiddenToggle(nHidden));
 }
 
 function exportCsv() {
@@ -370,6 +394,7 @@ document.addEventListener("click", async e => {
     return load();
   }
   if (b.dataset.csv != null) return exportCsv();
+  if (b.dataset.showall != null) { SHOW_ALL = !SHOW_ALL; try { localStorage.setItem("tk-show-all", SHOW_ALL ? "1" : "0"); } catch {} return render(); }
   const card = b.closest(".card"); const base = card ? `/api/hosts/${encodeURIComponent(card.dataset.host)}/users/${encodeURIComponent(card.dataset.user)}` : "";
   try {
     if (b.dataset.adj) {
