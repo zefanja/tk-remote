@@ -388,10 +388,10 @@ document.addEventListener("change", e => {
 document.addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
   if (b.dataset.view) {
-    VIEW = b.dataset.view;
-    document.querySelectorAll("[data-view]").forEach(x => x.classList.toggle("on", x === b));
-    document.querySelector("[data-csv]").hidden = VIEW !== "report";
-    return load();
+    // Reiter in der URL merken (#auswertung), damit Neuladen und Zurück-Taste funktionieren
+    const hash = b.dataset.view === "report" ? "#auswertung" : "#";
+    if (location.hash !== hash.replace(/^#$/, "")) history.pushState(null, "", hash === "#" ? location.pathname : hash);
+    return setView(b.dataset.view);
   }
   if (b.dataset.csv != null) return exportCsv();
   if (b.dataset.showall != null) { SHOW_ALL = !SHOW_ALL; try { localStorage.setItem("tk-show-all", SHOW_ALL ? "1" : "0"); } catch {} return render(); }
@@ -416,7 +416,15 @@ document.addEventListener("click", async e => {
   } catch (err) { toast("Fehler: " + err.message); }
 });
 
-load();
+function setView(view) {
+  VIEW = view;
+  document.querySelectorAll("[data-view]").forEach(x => x.classList.toggle("on", x.dataset.view === view));
+  document.querySelector("[data-csv]").hidden = view !== "report";
+  return load();
+}
+const viewFromHash = () => location.hash === "#auswertung" ? "report" : "overview";
+window.addEventListener("popstate", () => setView(viewFromHash()));
+setView(viewFromHash());
 setInterval(() => { if (!document.activeElement || !document.activeElement.matches("input,select")) load(); }, 15000);
 </script>
 </body>
