@@ -14,7 +14,7 @@ import sys
 import time
 import urllib.request
 
-VERSION = "1.6"
+VERSION = "1.7"
 CONF_PATH = os.environ.get("TK_AGENT_CONF", "/etc/tk-agent.conf")
 STATE_PATH = os.environ.get("TK_AGENT_STATE", "/var/lib/tk-agent/state.json")
 TIMEKPRA = os.environ.get("TIMEKPRA", "timekpra")
@@ -117,21 +117,34 @@ def known_users(conf):
 
 
 def user_info(user):
+    """Gespeicherte Konfiguration + Live-Werte des Benutzers.
+
+    --userinfo liefert beides (Live-Werte ACTUAL_* nur bei aktiver Sitzung);
+    --userinfort liefert NUR die Live-Werte und wird deshalb nicht verwendet.
+    """
     info = {}
-    for flag in ("--userinfort", "--userinfo"):  # rt = Live-Werte, nur bei aktiver Sitzung
-        try:
-            out = tk(flag, user)
-        except (RuntimeError, subprocess.TimeoutExpired):
-            continue
-        for line in out.splitlines():
-            if ":" in line:
-                k, v = line.split(":", 1)
-                k, v = k.strip(), v.strip()
-                if k.isupper():
-                    info[k] = int(v) if v.lstrip("-").isdigit() else v
-        if info:
-            info["_live"] = flag == "--userinfort"
-            break
+    try:
+        out = tk("--userinfo", user)
+    except (RuntimeError, subprocess.TimeoutExpired):
+        return info
+    for line in out.splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            k, v = k.strip(), v.strip()
+            if k.isupper():
+                info[k] = int(v) if v.lstrip("-").isdigit() else v
+    live = isinstance(info.get("ACTUAL_TIME_SPENT_DAY"), int)
+    info["_live"] = live
+    if live:
+        # Gespeicherte Werte hinken der laufenden Sitzung hinterher → mit Live-Werten aktualisieren.
+        # ACTUAL_TIME_LEFT_DAY berücksichtigt bereits Tages-, Wochen- und Monatslimit.
+        delta = info["ACTUAL_TIME_SPENT_DAY"] - info.get("TIME_SPENT_DAY", info["ACTUAL_TIME_SPENT_DAY"])
+        info["TIME_SPENT_DAY"] = info["ACTUAL_TIME_SPENT_DAY"]
+        for k in ("TIME_SPENT_WEEK", "TIME_SPENT_MONTH"):
+            if isinstance(info.get(k), int):
+                info[k] += max(0, delta)
+        if isinstance(info.get("ACTUAL_TIME_LEFT_DAY"), int):
+            info["TIME_LEFT_DAY"] = info["ACTUAL_TIME_LEFT_DAY"]
     return info
 
 

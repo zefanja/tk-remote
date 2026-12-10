@@ -217,7 +217,7 @@ function userCard(host, name, u, hostInfo) {
   const pers = Object.keys(PER).filter(p => perInfo[p]);  // aktive Wochen-/Monatslimits
   // Timekpr meldet als Tagesrest nur Tageslimit/Uhrzeit – wirksam ist das Minimum aller Limits
   let leftToday = info.TIME_LEFT_DAY, binding = null;
-  pers.forEach(p => { const l = perInfo[p].left; if (l != null && (leftToday == null || l < leftToday)) { leftToday = l; binding = PER[p].greift; } });
+  pers.forEach(p => { const l = perInfo[p].left; if (l != null && (leftToday == null || l <= leftToday)) { leftToday = l; binding = PER[p].greift; } });
   const usage = u.usage || {};
   const perLines = pers.map(p => {
     const P = PER[p], { lim, bonus, left } = perInfo[p];
