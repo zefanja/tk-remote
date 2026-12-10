@@ -14,7 +14,7 @@ import sys
 import time
 import urllib.request
 
-VERSION = "1.7"
+VERSION = "1.8"
 CONF_PATH = os.environ.get("TK_AGENT_CONF", "/etc/tk-agent.conf")
 STATE_PATH = os.environ.get("TK_AGENT_STATE", "/var/lib/tk-agent/state.json")
 TIMEKPRA = os.environ.get("TIMEKPRA", "timekpra")
@@ -145,6 +145,8 @@ def user_info(user):
                 info[k] += max(0, delta)
         if isinstance(info.get("ACTUAL_TIME_LEFT_DAY"), int):
             info["TIME_LEFT_DAY"] = info["ACTUAL_TIME_LEFT_DAY"]
+        if isinstance(info.get("ACTUAL_PLAYTIME_LEFT_DAY"), int) and str(info.get("PLAYTIME_ENABLED")) == "True":
+            info["PLAYTIME_LEFT_DAY"] = info["ACTUAL_PLAYTIME_LEFT_DAY"]
     return info
 
 
@@ -165,14 +167,14 @@ def usage_from_info(info):
     return {k: info[v] for k, v in USAGE_KEYS.items() if isinstance(info.get(v), int)}
 
 
-def week_id():
+def week_id(d=None):
     """Kalenderwoche wie Timekpr (Woche beginnt Montag)."""
-    y, w, _ = datetime.date.today().isocalendar()
+    y, w, _ = (d or datetime.date.today()).isocalendar()
     return f"{y}-W{w:02d}"
 
 
-def month_id():
-    return datetime.date.today().strftime("%Y-%m")
+def month_id(d=None):
+    return (d or datetime.date.today()).strftime("%Y-%m")
 
 
 # Zeiträume mit Kontingent: Höchstwert (= unbegrenzt, Timekpr-Standard), timekpra-Option, Perioden-ID
@@ -206,6 +208,8 @@ def apply_config(user, cfg, state):
     hours = range(int(cfg.get("hour_from", 0)), int(cfg.get("hour_to", 24)))
     tk("--setallowedhours", user, "ALL", ";".join(map(str, hours)))
     tk("--setlockouttype", user, cfg.get("lockout", "terminate"))
+    if cfg.get("playtime"):
+        apply_playtime(user, cfg["playtime"])
     # Wochen- und Monatslimit gelten zusätzlich zu den Tageslimits (None = unbegrenzt).
     # Alte Konfigurationen mit "mode": nur das Limit des gewählten Modus.
     mode = cfg.get("mode")
@@ -215,25 +219,62 @@ def apply_config(user, cfg, state):
         apply_period_limit(state, period, user)
 
 
+def apply_playtime(user, pt):
+    """PlayTime-Einstellungen setzen (wie im Timekpr-Control-Panel)."""
+    b = lambda v: "true" if v else "false"
+    days = pt.get("days", {})
+    allowed = [d for d in range(1, 8) if days.get(str(d)) is not None]
+    if allowed:
+        tk("--setplaytimealloweddays", user, ";".join(map(str, allowed)))
+        tk("--setplaytimelimits", user, ";".join(str(int(days[str(d)]) * 60) for d in allowed))
+    acts = ";".join(f"{a['mask']}[{a['desc']}]" if a.get("desc") else a["mask"] for a in pt.get("activities", []))
+    tk("--setplaytimeactivities", user, acts)
+    tk("--setplaytimelimitoverride", user, b(pt.get("override")))
+    tk("--setplaytimeunaccountedintervalsflag", user, b(pt.get("unaccounted")))
+    tk("--setplaytimeenabled", user, b(pt.get("enabled")))
+
+
 def apply_adjustment(cmd, state):
-    """Zeitkorrektur anwenden: auf Woche/Monat (je nach Modus) oder auf heute."""
+    """Zeitkorrektur anwenden.
+
+    Befehle, die beim ausgeschalteten Rechner aufgelaufen sind, verfallen:
+    der Tagesanteil nur am Tag der Erstellung, Woche/Monat nur im selben Zeitraum.
+    """
     user, op, secs = cmd["user"], cmd["op"], int(cmd["seconds"])
-    period = cmd.get("scope")
-    if period == "all" and op in "+-":
+    scope = cmd.get("scope")
+    today = datetime.date.today()
+    created = datetime.date.fromtimestamp(cmd["created"]) if cmd.get("created") else today
+    same_day = created == today
+    expired = RuntimeError(f"verfallen – Rechner war am {created.strftime('%d.%m.')} nicht erreichbar")
+
+    def add_bonus(p):
+        bonus = period_bonus(state, p, user) + (secs if op == "+" else -secs)
+        state[f"{p}_bonus"][user] = {"period": PERIODS[p][2](), "seconds": bonus}
+        apply_period_limit(state, p, user)
+
+    if scope == "playtime":
+        if not same_day:
+            raise expired
+        tk("--setplaytimeleft", user, op, secs)
+    elif scope == "all" and op in "+-":
         # Extrazeit soll nutzbar sein, egal welches Limit gerade greift: Tag, Woche und Monat anpassen
-        tk("--settimeleft", user, op, secs)
-        for p in PERIODS:
-            if state.get(f"{p}_base", {}).get(user) is not None:
-                bonus = period_bonus(state, p, user) + (secs if op == "+" else -secs)
-                state[f"{p}_bonus"][user] = {"period": PERIODS[p][2](), "seconds": bonus}
-                apply_period_limit(state, p, user)
-        return
-    if period in PERIODS and state.get(f"{period}_base", {}).get(user) is not None and op in "+-":
-        # timekpra --settimeleft wirkt nur auf den Tag; für Woche/Monat wird das Limit verschoben
-        bonus = period_bonus(state, period, user) + (secs if op == "+" else -secs)
-        state[f"{period}_bonus"][user] = {"period": PERIODS[period][2](), "seconds": bonus}
-        apply_period_limit(state, period, user)
+        applied = False
+        if same_day:
+            tk("--settimeleft", user, op, secs)
+            applied = True
+        for p, (_, _, pid) in PERIODS.items():
+            if state.get(f"{p}_base", {}).get(user) is not None and pid(created) == pid():
+                add_bonus(p)
+                applied = True
+        if not applied:
+            raise expired
+    elif scope in PERIODS and op in "+-":  # ältere Befehle
+        if state.get(f"{scope}_base", {}).get(user) is None or PERIODS[scope][2](created) != PERIODS[scope][2]():
+            raise expired
+        add_bonus(scope)
     else:
+        if not same_day:
+            raise expired
         tk("--settimeleft", user, op, secs)
 
 

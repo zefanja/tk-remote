@@ -98,6 +98,19 @@ def require_agent(authorization: str = Header("")):
 
 
 # ---------------------------------------------------------------- Modelle
+class PlayTimeActivity(BaseModel):
+    mask: str = Field(min_length=1, max_length=200)  # Prozessname bzw. Regex (ohne ; [ ])
+    desc: str = Field("", max_length=100)
+
+
+class PlayTime(BaseModel):
+    enabled: bool = False
+    override: bool = False  # nur PlayTime-Aktivitäten zählen (normale Zeit läuft dann nur bei diesen)
+    unaccounted: bool = False  # PlayTime auch in nicht gezählten (∞) Stunden erlaubt
+    days: dict[str, int | None] = Field(default_factory=dict)  # Minuten pro Wochentag, None = nicht erlaubt
+    activities: list[PlayTimeActivity] = Field(default_factory=list, max_length=100)
+
+
 class UserConfig(BaseModel):
     # Minuten pro Wochentag, "1" = Montag … "7" = Sonntag; None = Tag gesperrt
     days: dict[str, int | None] = Field(default_factory=dict)
@@ -109,11 +122,13 @@ class UserConfig(BaseModel):
     mode: str | None = None  # veraltet, nur noch zum Lesen alter Konfigurationen
     week_limit: int | None = Field(None, ge=0, le=7 * 1440)
     month_limit: int | None = Field(None, ge=0, le=31 * 1440)
+    playtime: PlayTime | None = None  # None = PlayTime-Einstellungen nicht anfassen
 
 
 class Adjust(BaseModel):
     op: str  # "+", "-", "="
     minutes: int = Field(ge=0, le=24 * 60)
+    target: str = "time"  # "time" = Bildschirmzeit, "playtime" = PlayTime
 
 
 class Report(BaseModel):
@@ -201,6 +216,19 @@ def set_config(host: str, user: str, cfg: UserConfig):
         if cfg.mode != "month":
             cfg.month_limit = None
     cfg.mode = None
+    if cfg.playtime:
+        pt = cfg.playtime
+        pt.days = {str(d): pt.days.get(str(d)) for d in range(1, 8)}
+        for v in pt.days.values():
+            if v is not None and not 0 <= v <= 1440:
+                raise HTTPException(400, "PlayTime-Minuten müssen zwischen 0 und 1440 liegen")
+        if pt.enabled and all(v is None for v in pt.days.values()):
+            raise HTTPException(400, "PlayTime: mindestens ein Tag muss erlaubt sein")
+        for act in pt.activities:
+            act.mask, act.desc = act.mask.strip(), act.desc.strip()
+            if any(c in act.mask + act.desc for c in ";[]"):
+                raise HTTPException(400, "PlayTime-Aktivitäten dürfen ; [ ] nicht enthalten")
+        pt.activities = [a for a in pt.activities if a.mask]
     with db() as con:
         row = con.execute("SELECT version FROM user_config WHERE host=? AND user=?", (host, user)).fetchone()
         version = (row["version"] if row else 0) + 1
@@ -215,9 +243,11 @@ def set_config(host: str, user: str, cfg: UserConfig):
 def adjust(host: str, user: str, a: Adjust):
     if a.op not in {"+", "-", "="}:
         raise HTTPException(400, "op muss +, - oder = sein")
+    if a.target not in {"time", "playtime"}:
+        raise HTTPException(400, "target muss time oder playtime sein")
     with db() as con:
         # +/− wirken auf alle aktiven Limits (Tag, Woche, Monat); "Sperren" (=) nur auf heute
-        scope = "all" if a.op in {"+", "-"} else "day"
+        scope = "playtime" if a.target == "playtime" else "all" if a.op in {"+", "-"} else "day"
         cur = con.execute(
             "INSERT INTO commands (host, user, op, seconds, created, scope) VALUES (?,?,?,?,?,?)",
             (host, user, a.op, a.minutes * 60, time.time(), scope),
@@ -263,7 +293,8 @@ def agent_poll(host: str):
             for r in con.execute("SELECT * FROM user_config WHERE host=?", (host,))
         }
         cmds = [
-            {"id": r["id"], "user": r["user"], "op": r["op"], "seconds": r["seconds"], "scope": r["scope"]}
+            {"id": r["id"], "user": r["user"], "op": r["op"], "seconds": r["seconds"], "scope": r["scope"],
+             "created": r["created"]}
             for r in con.execute("SELECT * FROM commands WHERE host=? AND acked IS NULL ORDER BY id", (host,))
         ]
     return {"configs": configs, "commands": cmds}

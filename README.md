@@ -18,6 +18,8 @@ Handy ──HTTPS──▶ tk-remote (Docker auf dem Server) ◀──alle 60 s�
 - **Selbstheilung:** Der Agent prüft jede Minute den Dienst `timekpr.service`, aktiviert ihn bei Bedarf wieder (auch wenn er maskiert wurde) und startet ihn neu. Neustarts und Fehler erscheinen 24 h lang als Hinweis beim Rechner. Das läuft auch, wenn der Server nicht erreichbar ist.
 - **Control Panel ausgeblendet:** Die Menü-Starter „Timekpr-nExT Control Panel“ (normal und SU) werden über Overrides in `/usr/local/share/applications` versteckt (Paketdateien bleiben unangetastet, überlebt Updates). Der Client mit Restzeit-Anzeige bleibt sichtbar. Wieder einblenden: in `/etc/tk-agent.conf` `"hide_admin_gui": false` setzen.
 - Benutzer in Timekpr-Standardeinstellung (keine Limits) werden in beiden Reitern ausgeblendet; per Knopf „N Benutzer ohne Limits anzeigen“ wieder einblendbar, z. B. um für einen neuen Benutzer Limits festzulegen.
+- **PlayTime** (wie im Control Panel): aktivieren, Override, in ∞-Stunden erlaubt, Minuten pro Wochentag, Aktivitäten (Prozessname/Regex + Beschreibung). Auf der Karte: PlayTime-Restzeit und Knöpfe PT +15/+30/−15/aus.
+- **Rechner aus:** Limits können trotzdem geändert werden und werden beim nächsten Start übernommen. Extrazeit und „Sperren“ verfallen, wenn der Rechner an dem Tag nicht mehr angeht (der Wochen-/Monatsanteil der Extrazeit gilt weiter, solange es dieselbe Woche bzw. derselbe Monat ist); verfallene Befehle werden als Hinweis angezeigt.
 - Statusanzeige: „wartet auf Rechner“ → „übernommen“, Fehler von timekpra werden angezeigt
 - Als App auf dem Homescreen installierbar (Browser-Menü → „Zum Startbildschirm“)
 
