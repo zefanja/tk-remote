@@ -30,7 +30,7 @@ Handy ──HTTPS──▶ tk-remote (Docker auf dem Server) ◀──alle 60 s�
 1. Portainer → **Stacks → Add stack → Repository**
 2. Repository URL: `https://github.com/zefanja/tk-remote`, Reference: `refs/heads/main`, Compose path: `docker-compose.yml`
 3. Unter **Environment variables** eintragen (siehe `.env.example`):
-   `APP_PASSWORD`, `AGENT_TOKEN` (`openssl rand -hex 32`), optional `APP_USER`, `PORT`
+   `APP_PASSWORD`, `AGENT_TOKEN` (`openssl rand -hex 32`), optional `APP_USER`, `PORT`, `SESSION_DAYS`
 4. Optional „GitOps updates“ aktivieren, dann zieht Portainer neue Commits automatisch.
 5. **Deploy the stack.** Fehlt eine Pflichtvariable, bricht das Deployment mit „APP_PASSWORD fehlt“ bzw. „AGENT_TOKEN fehlt“ ab.
 
@@ -44,8 +44,16 @@ docker compose up -d --build
 
 ### Danach
 
-- Hinter deinen Reverse Proxy mit HTTPS hängen (Basic-Auth-Passwort sonst im Klartext im WLAN).
-- Aufrufen: `https://zeit.deine-domain.lan` → Login `admin` / `APP_PASSWORD`.
+- Hinter deinen Reverse Proxy mit HTTPS hängen (Passwort und Sitzungs-Cookie sonst im Klartext im WLAN; das Cookie wird bei HTTPS als `Secure` gesetzt, der Proxy muss `X-Forwarded-Proto` mitschicken).
+- Aufrufen: `https://zeit.deine-domain.lan` → Anmeldeseite, Benutzer `admin` / `APP_PASSWORD`.
+
+### Anmeldung
+
+- Anmeldeformular mit Sitzungs-Cookie: Ein Gerät bleibt **`SESSION_DAYS` Tage (Standard 180)** angemeldet; bei jeder Nutzung verlängert sich die Frist. Funktioniert auch als App auf dem Homescreen.
+- „Abmelden“ oben rechts meldet nur das aktuelle Gerät ab.
+- **Alle Geräte abmelden:** `APP_PASSWORD` ändern und neu deployen (oder `session.key` im Datenvolume löschen).
+- Schutz gegen Raten: max. 10 Fehlversuche pro 15 Minuten und IP.
+- Für Skripte geht weiterhin `curl -u admin:PASSWORT https://…/api/usage`.
 
 Daten liegen im Docker-Volume `tk-remote-data` (SQLite), bleiben also bei Updates und Neu-Deployments erhalten.
 

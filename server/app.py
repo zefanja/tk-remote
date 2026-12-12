@@ -3,6 +3,9 @@
 Die Rechner (Agents) holen sich regelmäßig die gewünschte Konfiguration ab
 (Pull-Modell) und melden den aktuellen Stand zurück.
 """
+import base64
+import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -11,22 +14,22 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 DB_PATH = os.environ.get("DB_PATH", "/data/tk-remote.db")
 APP_USER = os.environ.get("APP_USER", "admin")
 APP_PASSWORD = os.environ.get("APP_PASSWORD", "")
 AGENT_TOKEN = os.environ.get("AGENT_TOKEN", "")
+SESSION_DAYS = int(os.environ.get("SESSION_DAYS", "180"))  # so lange bleibt man angemeldet
+COOKIE = "tk_session"
 STATIC = Path(__file__).parent / "static"
 
 if not APP_PASSWORD or not AGENT_TOKEN:
     raise SystemExit("APP_PASSWORD und AGENT_TOKEN müssen gesetzt sein")
 
 app = FastAPI(title="tk-remote", docs_url=None, redoc_url=None)
-security = HTTPBasic()
 
 LOCKOUT_TYPES = {"lock", "suspend", "suspendwake", "terminate", "kill", "shutdown"}
 
@@ -84,12 +87,77 @@ init_db()
 
 
 # ---------------------------------------------------------------- Auth
-def require_user(cred: HTTPBasicCredentials = Depends(security)):
-    ok = secrets.compare_digest(cred.username, APP_USER) and secrets.compare_digest(
-        cred.password, APP_PASSWORD
-    )
-    if not ok:
-        raise HTTPException(401, headers={"WWW-Authenticate": "Basic"})
+# Anmeldung per Formular + langlebigem Session-Cookie (statt Basic Auth, das Handys/PWAs oft vergessen).
+# Das Cookie ist signiert; der Schlüssel hängt vom Passwort ab → Passwort ändern meldet alle Geräte ab.
+def _secret_file_key():
+    path = Path(DB_PATH).parent / "session.key"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        path.write_text(secrets.token_hex(32))
+        path.chmod(0o600)
+    return path.read_text().strip()
+
+
+SESSION_KEY = hashlib.sha256((_secret_file_key() + "\0" + APP_USER + "\0" + APP_PASSWORD).encode()).digest()
+
+
+def _sign(payload: str) -> str:
+    return base64.urlsafe_b64encode(hmac.new(SESSION_KEY, payload.encode(), hashlib.sha256).digest()).decode().rstrip("=")
+
+
+def make_session(issued: float | None = None) -> str:
+    issued = int(issued or time.time())
+    payload = f"{issued}.{int(time.time()) + SESSION_DAYS * 86400}"
+    return f"{payload}.{_sign(payload)}"
+
+
+def check_session(token: str | None):
+    """Gibt (issued, expires) zurück oder None."""
+    try:
+        issued, expires, sig = (token or "").split(".")
+        if not hmac.compare_digest(sig, _sign(f"{issued}.{expires}")) or int(expires) < time.time():
+            return None
+        return int(issued), int(expires)
+    except ValueError:
+        return None
+
+
+def _basic_ok(authorization: str) -> bool:
+    # Fallback für Skripte: curl -u admin:passwort … (ohne Browser-Dialog)
+    if not authorization.lower().startswith("basic "):
+        return False
+    try:
+        user, _, pw = base64.b64decode(authorization[6:]).decode().partition(":")
+    except Exception:
+        return False
+    return secrets.compare_digest(user, APP_USER) and secrets.compare_digest(pw, APP_PASSWORD)
+
+
+def set_session_cookie(request: Request, response: Response, token: str):
+    secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "") == "https"
+    response.set_cookie(COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax", secure=secure, path="/")
+
+
+def require_user(request: Request, response: Response, authorization: str = Header("")):
+    sess = check_session(request.cookies.get(COOKIE))
+    if sess:
+        # gleitende Verlängerung: wer die App nutzt, bleibt angemeldet
+        if sess[1] - time.time() < (SESSION_DAYS - 1) * 86400:
+            set_session_cookie(request, response, make_session(sess[0]))
+        return
+    if _basic_ok(authorization):
+        return
+    raise HTTPException(401, "Nicht angemeldet")
+
+
+_login_attempts: dict[str, list[float]] = {}
+
+
+def _rate_limited(ip: str) -> bool:
+    now = time.time()
+    tries = [t for t in _login_attempts.get(ip, []) if now - t < 900]
+    _login_attempts[ip] = tries
+    return len(tries) >= 10  # max. 10 Fehlversuche pro 15 min und IP
 
 
 def require_agent(authorization: str = Header("")):
@@ -145,9 +213,43 @@ class Report(BaseModel):
 
 
 # ---------------------------------------------------------------- UI
-@app.get("/", dependencies=[Depends(require_user)])
-def index():
-    return FileResponse(STATIC / "index.html")
+class Login(BaseModel):
+    user: str
+    password: str
+
+
+@app.get("/")
+def index(request: Request):
+    if not check_session(request.cookies.get(COOKIE)):
+        return RedirectResponse("/login", status_code=303)
+    resp = FileResponse(STATIC / "index.html")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/login")
+def login_page(request: Request):
+    if check_session(request.cookies.get(COOKIE)):
+        return RedirectResponse("/", status_code=303)
+    return FileResponse(STATIC / "login.html")
+
+
+@app.post("/api/login")
+def login(data: Login, request: Request, response: Response):
+    ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "?").split(",")[0].strip()
+    if _rate_limited(ip):
+        raise HTTPException(429, "Zu viele Fehlversuche – bitte 15 Minuten warten")
+    if not (secrets.compare_digest(data.user, APP_USER) and secrets.compare_digest(data.password, APP_PASSWORD)):
+        _login_attempts.setdefault(ip, []).append(time.time())
+        raise HTTPException(401, "Benutzername oder Passwort falsch")
+    set_session_cookie(request, response, make_session())
+    return {"ok": True}
+
+
+@app.post("/api/logout")
+def logout(response: Response):
+    response.delete_cookie(COOKIE, path="/")
+    return {"ok": True}
 
 
 @app.get("/manifest.webmanifest")

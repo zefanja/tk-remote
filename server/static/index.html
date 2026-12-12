@@ -130,7 +130,7 @@
 </head>
 <body>
 <div class="wrap">
-<h1>Bildschirmzeit <small id="updated"></small></h1>
+<h1>Bildschirmzeit <span><small id="updated"></small> <button class="dl" data-logout style="padding:3px 10px;font-size:12px;margin-left:6px">Abmelden</button></span></h1>
 <div class="toolbar"><div class="tabs"><button data-view="overview" class="on">Übersicht</button><button data-view="report">Auswertung</button></div><button class="dl" data-csv hidden>CSV exportieren</button></div>
 <div id="app"><p class="mute">Lade …</p></div>
 </div>
@@ -165,6 +165,7 @@ const toast = msg => { const t = document.getElementById("toast"); t.textContent
 
 async function api(method, url, body) {
   const r = await fetch(url, { method, headers: {"Content-Type":"application/json"}, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401) { location.replace("/login" + location.hash); throw new Error("Nicht angemeldet"); }
   if (!r.ok) { let d = await r.text(); try { d = JSON.parse(d).detail; } catch {} throw new Error(typeof d === "string" ? d : JSON.stringify(d)); }
   return r.json();
 }
@@ -441,6 +442,7 @@ document.addEventListener("click", async e => {
     return setView(b.dataset.view);
   }
   if (b.dataset.csv != null) return exportCsv();
+  if (b.dataset.logout != null) { if (confirm("Auf diesem Gerät abmelden?")) { await fetch("/api/logout", { method: "POST" }); location.replace("/login"); } return; }
   if (b.dataset.actadd != null) {
     const box = b.closest(".pt").querySelector("[data-acts]");
     box.insertAdjacentHTML("beforeend", `<input placeholder="Prozess, z. B. minecraft" data-actmask><input placeholder="Beschreibung" data-actdesc><button type="button" data-actdel title="entfernen">✕</button>`);

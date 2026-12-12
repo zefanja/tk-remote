@@ -11,6 +11,7 @@ services:
       APP_USER: ${APP_USER:-admin}
       APP_PASSWORD: ${APP_PASSWORD:?APP_PASSWORD fehlt}
       AGENT_TOKEN: ${AGENT_TOKEN:?AGENT_TOKEN fehlt}
+      SESSION_DAYS: ${SESSION_DAYS:-180}
     volumes:
       - tk-remote-data:/data
 
