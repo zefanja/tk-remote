@@ -311,7 +311,7 @@ function render() {
     const evText = ev && STATE.now - ev.time < 86400
       ? (ev.status.startsWith("failed") ? "konnte nicht gestartet werden" : ev.status.includes("wieder aktiviert") ? "war deaktiviert und wurde wieder aktiviert" : "war gestoppt und wurde neu gestartet") : "";
     const warn = svc.startsWith("failed") ? `<div class="hostwarn bad">⚠ Timekpr-Dienst läuft nicht: ${esc(svc.slice(8))}</div>`
-      : evText ? `<div class="hostwarn">Timekpr-Dienst ${evText} (${ago(ev.time)}).</div>` : "";
+      : evText ? `<div class="hostwarn">Timekpr-Dienst ${evText} (${ago(ev.time)}).${(ev.status.match(/\((.*)\)$/) || [])[1] ? `<div style="font-size:12px;opacity:.8;margin-top:2px">${esc(ev.status.match(/\((.*)\)$/)[1])}</div>` : ""}</div>` : "";
     return `<section class="${offline ? "offline" : ""}"><h2><span>🖥 ${esc(h)}</span><span>${offline ? "offline · " : ""}${ago(hi.last_seen)}</span></h2>
       ${offline && hi.last_seen ? `<div class="offnote">Rechner ist aus. Die Werte sind vom letzten Kontakt. Limits kannst du trotzdem ändern – sie werden beim nächsten Start übernommen. Extrazeit und „Sperren“ gelten nur für den Tag, an dem du sie gibst.</div>` : ""}
       ${warn}${gui ? `<div class="hostwarn bad">${esc(gui)}</div>` : ""}

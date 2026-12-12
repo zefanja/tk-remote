@@ -14,7 +14,7 @@ import sys
 import time
 import urllib.request
 
-VERSION = "1.8"
+VERSION = "1.9"
 CONF_PATH = os.environ.get("TK_AGENT_CONF", "/etc/tk-agent.conf")
 STATE_PATH = os.environ.get("TK_AGENT_STATE", "/var/lib/tk-agent/state.json")
 TIMEKPRA = os.environ.get("TIMEKPRA", "timekpra")
@@ -35,6 +35,27 @@ def systemctl(*args):
     return subprocess.run([SYSTEMCTL, *args], capture_output=True, text=True, timeout=60)
 
 
+def _service_state():
+    return systemctl("is-active", TK_SERVICE).stdout.strip()  # active, activating, inactive, failed …
+
+
+def _stop_reason():
+    """Warum ist der Dienst nicht aktiv? (für die Anzeige in der Webapp)"""
+    props = dict(
+        line.split("=", 1)
+        for line in systemctl("show", "-p", "ActiveState,Result,ExecMainStatus,InactiveEnterTimestamp", TK_SERVICE)
+        .stdout.splitlines() if "=" in line
+    )
+    parts = [f"Zustand {props.get('ActiveState', '?')}"]
+    if props.get("Result") not in (None, "", "success"):
+        parts.append(f"Ergebnis {props['Result']}")
+    if props.get("ExecMainStatus") not in (None, "", "0"):
+        parts.append(f"Exit-Code {props['ExecMainStatus']}")
+    if props.get("InactiveEnterTimestamp"):
+        parts.append(f"gestoppt {props['InactiveEnterTimestamp']}")
+    return ", ".join(parts)
+
+
 def ensure_service():
     """timekpr-Dienst prüfen; falls nötig aktivieren und neu starten."""
     notes = []
@@ -42,16 +63,23 @@ def ensure_service():
         systemctl("unmask", TK_SERVICE)
         systemctl("enable", TK_SERVICE)
         notes.append("wieder aktiviert")
-    if systemctl("is-active", "--quiet", TK_SERVICE).returncode == 0:
-        return "active" + (f" ({', '.join(notes)})" if notes else "")
+    suffix = lambda: f" ({', '.join(notes)})" if notes else ""
+    # Startet der Dienst gerade (z. B. kurz nach dem Hochfahren)? Dann abwarten statt neu starten.
+    for _ in range(30):
+        if _service_state() not in ("activating", "reloading", "deactivating"):
+            break
+        time.sleep(1)
+    if _service_state() == "active":
+        return "active" + suffix()
+    notes.append(_stop_reason())
     systemctl("reset-failed", TK_SERVICE)
     r = systemctl("restart", TK_SERVICE)
-    for _ in range(10):
+    for _ in range(15):
         time.sleep(1)
-        if systemctl("is-active", "--quiet", TK_SERVICE).returncode == 0:
-            return "restarted" + (f" ({', '.join(notes)})" if notes else "")
+        if _service_state() == "active":
+            return "restarted" + suffix()
     detail = (r.stderr or r.stdout or "").strip().splitlines()
-    return "failed: " + (detail[-1] if detail else "Dienst startet nicht")
+    return "failed: " + (detail[-1] if detail else "Dienst startet nicht") + suffix()
 
 
 def set_admin_gui_hidden(hide):
